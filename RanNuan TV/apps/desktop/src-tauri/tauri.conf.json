@@ -21,6 +21,22 @@
         "fullscreen": false,
         "decorations": false,
         "dragDropEnabled": true
+      },
+      {
+        "label": "tray",
+        "title": "冉暖TV 托盘",
+        "url": "index.html?tray=1",
+        "width": 350,
+        "height": 368,
+        "visible": false,
+        "focus": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "dragDropEnabled": false
       }
     ],
     "security": {

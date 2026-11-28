@@ -5,10 +5,13 @@ import {
   Loader2, ListVideo, X,
 } from 'lucide-react';
 import { useHlsPlayer } from './hlsPlayer';
+import { isTauri } from '@tauri-apps/api/core';
+import { setTrayPlayback, useTrayEvent } from '../../utils/tray';
 
 interface Props {
   src: string;
   title?: string;
+  poster?: string;
   episodes?: { title: string; url: string; index?: number }[];
   currentEpisodeIndex?: number;
   fullscreenTarget: RefObject<HTMLDivElement | null>;
@@ -25,7 +28,7 @@ interface Props {
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
 export default function VideoPlayer({
-  src, title, episodes, currentEpisodeIndex = 0, fullscreenTarget,
+  src, title, poster, episodes, currentEpisodeIndex = 0, fullscreenTarget,
   playbackOptions, playbackOptionsTitle, errorOverlay,
   savedPosition = 0, onBack, onEpisodeChange,
   onError, onTimeUpdate,
@@ -319,6 +322,34 @@ export default function VideoPlayer({
   const currentEp = episodes?.[currentEpisodeIndex];
   const hasPrev = episodes && currentEpisodeIndex > 0;
   const hasNext = episodes && currentEpisodeIndex < episodes.length - 1;
+  const trayPosition = Math.floor(currentTime);
+  const trayDuration = Number.isFinite(duration) ? Math.floor(duration) : 0;
+  const hasPlaybackError = Boolean(errorOverlay);
+
+  useTrayEvent('tray:playback-action', action => {
+    if (hasPlaybackError) return;
+    if (action === 'next') nextEpisode();
+    else togglePlay();
+  });
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    return () => setTrayPlayback(null);
+  }, []);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    setTrayPlayback(src && !hasPlaybackError ? {
+      title: title || '当前播放',
+      episodeTitle: currentEp?.title,
+      poster,
+      position: trayPosition,
+      duration: trayDuration,
+      playing,
+      hasNext: Boolean(hasNext),
+    } : null);
+  }, [src, title, currentEp?.title, poster, trayPosition, trayDuration, playing, hasNext, hasPlaybackError]);
+
   const playedPercent = duration > 0 ? Math.min(Math.max((currentTime / duration) * 100, 0), 100) : 0;
   const bufferedPercent = duration > 0 ? Math.min(Math.max((buffered / duration) * 100, 0), 100) : 0;
   const thumbPercent = Math.min(Math.max(playedPercent, 1), 99);

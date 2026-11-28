@@ -7,9 +7,8 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{
-    menu::{MenuBuilder, MenuItemBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager,
+    Manager, PhysicalPosition, WebviewWindow,
 };
 
 #[cfg(target_os = "windows")]
@@ -20,6 +19,79 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 /// 存储 node 后端 PID，退出时按 PID 杀进程
 struct ServerPid(Mutex<Option<u32>>);
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum TrayWindowAction {
+    Hide,
+    ShowMain,
+    ToggleMain,
+    Quit,
+}
+
+fn show_main(app: &tauri::AppHandle) -> tauri::Result<()> {
+    if let Some(window) = app.get_webview_window("main") {
+        window.unminimize()?;
+        window.show()?;
+        window.set_focus()?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn tray_window(window: WebviewWindow, action: TrayWindowAction) -> Result<(), String> {
+    if window.label() != "tray" {
+        return Err("Invalid tray window".into());
+    }
+    let app = window.app_handle();
+    let result = match action {
+        TrayWindowAction::Hide => window.hide(),
+        TrayWindowAction::ShowMain => window.hide().and_then(|()| show_main(app)),
+        TrayWindowAction::ToggleMain => window.hide().and_then(|()| {
+            if let Some(main) = app.get_webview_window("main") {
+                if main.is_visible()? && !main.is_minimized()? {
+                    return main.hide();
+                }
+            }
+            show_main(app)
+        }),
+        TrayWindowAction::Quit => {
+            exit_app(app.clone());
+            Ok(())
+        }
+    };
+    result.map_err(|error| error.to_string())
+}
+
+fn toggle_tray_panel(app: &tauri::AppHandle, cursor: PhysicalPosition<f64>) -> tauri::Result<()> {
+    let Some(panel) = app.get_webview_window("tray") else {
+        return Ok(());
+    };
+    if panel.is_visible()? {
+        return panel.hide();
+    }
+
+    let monitor = panel.monitor_from_point(cursor.x, cursor.y)?.or(panel.primary_monitor()?);
+    if let Some(monitor) = monitor {
+        let area = monitor.work_area();
+        let size = panel
+            .inner_size()?
+            .to_logical::<f64>(panel.scale_factor()?)
+            .to_physical::<u32>(monitor.scale_factor());
+        let gap = (8.0 * monitor.scale_factor()).round() as i32;
+        let min_x = area.position.x;
+        let min_y = area.position.y;
+        let max_x = (min_x + area.size.width as i32 - size.width as i32).max(min_x);
+        let max_y = (min_y + area.size.height as i32 - size.height as i32).max(min_y);
+        let x = (cursor.x as i32 - size.width as i32 / 2).clamp(min_x, max_x);
+        let above = cursor.y as i32 - size.height as i32 - gap;
+        let y = if above >= min_y { above } else { cursor.y as i32 + gap };
+        panel.set_position(PhysicalPosition::new(x, y.clamp(min_y, max_y)))?;
+    }
+
+    panel.show()?;
+    panel.set_focus()
+}
 
 fn stop_server(app: &tauri::AppHandle) {
     if let Some(pid_state) = app.try_state::<ServerPid>() {
@@ -122,43 +194,43 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
-            // ====== 系统托盘 ======
-            let toggle = MenuItemBuilder::with_id("toggle", "显示/隐藏").build(app)?;
-            let quit = MenuItemBuilder::with_id("quit", "退出").build(app)?;
-            let menu = MenuBuilder::new(app).item(&toggle).item(&quit).build()?;
+            #[cfg(target_os = "windows")]
+            if let Some(main) = app.get_webview_window("main") {
+                main.with_webview(|webview| {
+                    // The WebView2 setting applies to the entire main window.
+                    let result = unsafe {
+                        webview
+                            .controller()
+                            .CoreWebView2()
+                            .and_then(|webview| webview.Settings())
+                            .and_then(|settings| settings.SetAreDefaultContextMenusEnabled(false))
+                    };
+                    if let Err(error) = result {
+                        eprintln!("[Tauri] Failed to disable the main window context menu: {error}");
+                    }
+                })?;
+            }
 
+            // ====== 系统托盘 ======
             let _tray = TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
-                .menu(&menu)
                 .tooltip("冉暖TV")
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "toggle" => {
-                        if let Some(window) = app.get_webview_window("main") {
-                            if window.is_visible().unwrap_or(false) {
-                                let _ = window.hide();
-                            } else {
-                                let _ = window.show();
-                                let _ = window.set_focus();
-                            }
-                        }
-                    }
-                    "quit" => {
-                        stop_server(app);
-                        app.exit(0);
-                    }
-                    _ => {}
-                })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
+                        button,
                         button_state: MouseButtonState::Up,
+                        position,
                         ..
                     } = event
                     {
                         let app = tray.app_handle();
-                        if let Some(window) = app.get_webview_window("main") {
-                            let _ = window.show();
-                            let _ = window.set_focus();
+                        let result = match button {
+                            MouseButton::Left => show_main(app),
+                            MouseButton::Right => toggle_tray_panel(app, position),
+                            _ => Ok(()),
+                        };
+                        if let Err(error) = result {
+                            eprintln!("[Tauri] Tray action failed: {error}");
                         }
                     }
                 })
@@ -239,14 +311,17 @@ fn main() {
             app.manage(ServerPid(Mutex::new(backend_pid)));
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                // 关闭按钮 → 隐藏到托盘而不是退出
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(false) if window.label() == "tray" => {
+                let _ = window.hide();
+            }
+            tauri::WindowEvent::CloseRequested { api, .. } => {
                 let _ = window.hide();
                 api.prevent_close();
             }
+            _ => {}
         })
-        .invoke_handler(tauri::generate_handler![exit_app])
+        .invoke_handler(tauri::generate_handler![exit_app, tray_window])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -355,7 +355,7 @@ export default function PlayerPage() {
       <div ref={fullscreenTarget} className="flex-1 min-w-0 relative bg-black">
         <VideoPlayer
           key={`${siteKey}-${id}-${useProxy ? 'proxy' : 'direct'}-${retryCount}-${srcIdx}-${epIdx}`}
-          src={finalUrl} title={detail?.vod_name}
+          src={finalUrl} title={detail?.vod_name} poster={detail?.vod_pic}
           episodes={episodes} currentEpisodeIndex={epIdx} savedPosition={savedPosition}
           fullscreenTarget={fullscreenTarget}
           playbackOptions={showEpisodes ? playbackOptions : undefined}

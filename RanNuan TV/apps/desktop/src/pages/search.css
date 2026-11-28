@@ -1,0 +1,211 @@
+.search-page {
+  max-width: 1360px;
+  margin-inline: auto;
+  padding: 3px 0 12px;
+}
+
+.search-page h1 {
+  margin-block: 0 16px;
+  color: #f4f4f5;
+  font-size: 25px;
+  line-height: 1.3;
+  font-weight: 650;
+}
+
+.search-form { display: flex; gap: 8px; max-width: 720px; }
+.search-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding-inline: 13px 7px;
+  border: 1px solid #36363c;
+  border-radius: 8px;
+  background: #17171b;
+  color: #a1a1aa;
+}
+.search-field:focus-within { border-color: #fb923c; }
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  background: transparent;
+  outline: none;
+  color: #fafafa;
+  font-size: 15px;
+}
+.search-field input::-webkit-search-cancel-button { display: none; }
+.search-field input::placeholder { color: #b4b4bd; }
+.search-submit {
+  min-width: 72px;
+  padding-inline: 16px;
+  border-radius: 8px;
+  background: #fb923c;
+  color: #241208;
+  font-size: 14px;
+  font-weight: 650;
+}
+.search-submit:enabled:hover { background: #fdba74; }
+.search-submit:disabled { opacity: .48; cursor: default; }
+.search-icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: #a1a1aa;
+}
+.search-icon-button:hover { background: #ffffff12; color: #fafafa; }
+
+.search-toolbar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px 16px;
+  min-height: 48px;
+  margin-top: 19px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid #29292e;
+}
+.search-summary, .search-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.search-summary { min-width: 0; color: #b4b4bd; font-size: 13px; }
+.search-summary strong { color: #f4f4f5; font-weight: 650; font-variant-numeric: tabular-nums; }
+.search-notice { padding-left: 8px; border-left: 1px solid #36363c; }
+.search-text-action { color: #fdba74; }
+.search-text-action:hover { text-decoration: underline; }
+.search-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: #a1a1aa;
+}
+.search-select svg { position: absolute; left: 9px; pointer-events: none; }
+.search-select svg:last-child { right: 8px; left: auto; }
+.search-select select {
+  min-width: 105px;
+  max-width: 190px;
+  height: 34px;
+  appearance: none;
+  padding: 0 27px 0 30px;
+  border: 1px solid #333338;
+  border-radius: 7px;
+  background: #18181b;
+  color: #e4e4e7;
+  font-size: 12px;
+  color-scheme: dark;
+}
+.search-select select:hover { border-color: #52525b; }
+.search-progress { position: absolute; inset: auto 0 -1px; height: 2px; overflow: hidden; }
+.search-progress span { display: block; height: 100%; background: #fb923c; }
+.search-progress .is-indeterminate { width: 28%; animation: search-sweep 1.5s ease-in-out infinite; }
+@keyframes search-sweep { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
+@media (prefers-reduced-motion: reduce) {
+  .search-progress .is-indeterminate { width: 100%; animation: none; opacity: .65; }
+}
+
+.search-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 142px), 1fr));
+  gap: 16px 14px;
+  margin-top: 16px;
+  list-style: none;
+}
+.search-result {
+  position: relative;
+  min-width: 0;
+  border: 1px solid #2b2b30;
+  border-radius: 8px;
+  background: #151518;
+  transition: transform 220ms cubic-bezier(.2,.75,.25,1), border-color 180ms, box-shadow 220ms;
+}
+.search-result-link {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100%;
+  border-radius: inherit;
+}
+.search-result-cover {
+  position: relative;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 7px 7px 0 0;
+  isolation: isolate;
+}
+.search-poster {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  background: #24242a;
+  color: #9a9aa5;
+}
+.search-poster img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 440ms cubic-bezier(.2,.75,.25,1);
+}
+.search-result-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 90px;
+  padding: 9px 10px 10px;
+}
+.search-result-copy h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: #f4f4f5;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.search-result-meta, .search-result-remark { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.search-result-meta { color: #b4b4bd; }
+.search-result-remark {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #111114de;
+  color: #f4f4f5;
+  font-size: 11px;
+}
+.search-result-sources { display: flex; align-items: center; gap: 5px; margin-top: auto; color: #8dd2dc; font-size: 11px; }
+.search-result-sources svg { flex: none; }
+.search-result-sources span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-favorite { position: absolute; top: 7px; right: 7px; background: #111114cf; color: #f4f4f5; }
+.search-favorite:hover { background: #111114; }
+.search-favorite[aria-pressed="true"] { color: #fda4af; }
+.search-result:focus-within { border-color: #fb923c; }
+@media (hover: hover) and (pointer: fine) {
+  .search-result:hover {
+    z-index: 1;
+    transform: translateY(-4px);
+    border-color: #626169;
+    box-shadow: 0 9px 20px #0006;
+  }
+  .search-result:hover .search-poster img { transform: scale(1.06); }
+}
+.search-result:has(.search-result-link:active) {
+  transform: translateY(-1px) scale(.98);
+  transition-duration: 80ms;
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-result, .search-poster img { transition: none; }
+  .search-result:hover, .search-result:hover .search-poster img,
+  .search-result:has(.search-result-link:active) { transform: none; }
+}
+.search-page :is(button, select, a):focus-visible { outline: 2px solid #fb923c; outline-offset: 2px; }
+.search-empty { display: grid; justify-items: center; gap: 10px; padding: 76px 12px; color: #b4b4bd; font-size: 14px; }

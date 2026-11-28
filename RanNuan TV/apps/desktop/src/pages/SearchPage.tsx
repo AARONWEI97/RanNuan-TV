@@ -1,327 +1,261 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
-import { searchMediaStream } from 'shared';
-import type { MediaItem } from 'shared';
-import MediaGrid from '../components/media/MediaGrid';
-import { X, Search } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { searchMediaStream, useFavoriteStore, type MediaItem } from 'shared';
+import { ArrowUpDown, ChevronDown, Clapperboard, Heart, Layers, Search, X } from 'lucide-react';
 import { detailLink } from '../utils/navigate';
+import { proxyImg } from '../utils/imageProxy';
+import { groupSearchResults, type SearchResult } from '../utils/searchResults';
+import './search.css';
 
-type SortKey = 'default' | 'name' | 'source';
+type SortOrder = 'default' | 'name' | 'source';
+type SearchStatus = 'loading' | 'done' | 'error' | 'cancelled';
+const searchCache = new Map<string, MediaItem[]>();
 
-type SearchCacheEntry = {
-  results: MediaItem[];
-  stats: { indexHits: number; cmsHits: number; merged: number } | null;
-  indexCoverage: number;
-  actorLike: boolean;
-};
-
-const searchCache = new Map<string, SearchCacheEntry>();
-
-function dedupeResults(list: MediaItem[]) {
-  const seen = new Set<string>();
-  return list.filter(item => {
-    const key = `${item.site_key || item.site_name || ''}:${item.vod_id || item.vod_name}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
-export default function SearchPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
-  const wd = searchParams.get('wd') || '';
-  const type = searchParams.get('type') || '';
-
-  const [results, setResults] = useState<MediaItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [progress, setProgress] = useState({ completed: 0, total: 0, phase: '' });
-  const [scanning, setScanning] = useState(false);
-  const [searchStats, setSearchStats] = useState<{ indexHits: number; cmsHits: number; merged: number } | null>(null);
-  const [indexCoverage, setIndexCoverage] = useState(0);
-  const [actorLike, setActorLike] = useState(false);
-  const [keyword, setKeyword] = useState(wd || type);
-  const [sourceFilter, setSourceFilter] = useState<string | null>(null);
-  const [sortBy, setSortBy] = useState<SortKey>('default');
-  const navigate = useNavigate();
-  const abortRef = useRef<AbortController | null>(null);
-  const mergedRef = useRef(false); // 防止 merged 后被后续 videos 污染
-  const freshChunkRef = useRef(false);
-  const actorMetaRef = useRef({ actorLike: false, indexCoverage: 0 });
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const doSearch = useCallback(async (q: string) => {
-    const query = q.trim();
-    if (!query) return;
-
-    if (abortRef.current) abortRef.current.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    const cached = searchCache.get(query);
-
-    setLoading(true);
-    if (cached) {
-      setResults(cached.results);
-      setSearchStats(cached.stats);
-      setIndexCoverage(cached.indexCoverage);
-      setActorLike(cached.actorLike);
-    }
-    setScanning(false);
-    if (!cached) {
-      setSearchStats(null);
-      setIndexCoverage(0);
-      setActorLike(false);
-    }
-    mergedRef.current = false;
-    freshChunkRef.current = !!cached;
-    setKeyword(query);
-    setProgress({ completed: 0, total: 0, phase: '' });
-    setSourceFilter(null);
-    setSortBy('default');
-
-    try {
-      await searchMediaStream(
-        query,
-        (videos) => {
-          // merged 后忽略后续 videos，防止将合并结果重新污染为未合并状态
-          if (mergedRef.current) return;
-          setResults(prev => {
-            const next = freshChunkRef.current ? dedupeResults([...prev, ...videos]) : dedupeResults(videos);
-            freshChunkRef.current = true;
-            return next;
-          });
-        },
-        ({ completed, total, phase }) => {
-          setProgress({ completed, total, phase: phase || '' });
-          if (phase === 'scanning') setScanning(true);
-        },
-        controller.signal,
-        (merged, stats) => {
-          mergedRef.current = true;
-          const next = dedupeResults(merged);
-          setResults(next);
-          if (stats) setSearchStats(stats);
-          setScanning(false);
-          searchCache.set(query, {
-            results: next,
-            stats: stats || null,
-            indexCoverage: actorMetaRef.current.indexCoverage,
-            actorLike: actorMetaRef.current.actorLike,
-          });
-          if (searchCache.size > 20) {
-            const firstKey = searchCache.keys().next().value;
-            if (firstKey) searchCache.delete(firstKey);
-          }
-        },
-        ({ actorLike: al, indexCoverage: ic }) => {
-          actorMetaRef.current = { actorLike: al, indexCoverage: ic };
-          setActorLike(al);
-          setIndexCoverage(ic);
-        },
-      );
-    } catch (e: any) {
-      if (e.name === 'AbortError') return;
-    } finally {
-      setLoading(false);
-      if (!freshChunkRef.current && !controller.signal.aborted) setResults([]);
-    }
-  }, []);
+function SearchPoster({ result }: { result: SearchResult }) {
+  const { item, posters } = result;
+  const [index, setIndex] = useState(0);
+  const [thumbnail, setThumbnail] = useState('');
+  const poster = posters.length ? posters[index] : index === 0 ? thumbnail : '';
+  const { site_key: siteKey, vod_id: id } = item;
 
   useEffect(() => {
-    const query = wd || type;
-    if (query) doSearch(query);
-    return () => { if (abortRef.current) abortRef.current.abort(); };
-  }, [wd, type, doSearch]);
-
-  const handleSearch = (e: { preventDefault: () => void }) => {
-    e.preventDefault();
-    if (keyword.trim()) setSearchParams({ wd: keyword.trim() });
-  };
-
-  const cancelSearch = () => {
-    if (abortRef.current) abortRef.current.abort();
-    setLoading(false);
-    setProgress({ completed: 0, total: 0, phase: '' });
-    setScanning(false);
-    setSearchStats(null);
-  };
-
-  // 源列表
-  const sourceNames = useMemo(() => {
-    const set = new Set<string>();
-    results.forEach(item => { if (item.site_name) set.add(item.site_name); });
-    return Array.from(set);
-  }, [results]);
-
-  // 过滤 + 排序
-  const filtered = useMemo(() => {
-    let list = sourceFilter
-      ? results.filter(item => item.site_name === sourceFilter)
-      : results;
-
-    if (sortBy === 'name') {
-      list = [...list].sort((a, b) => (a.vod_name || '').localeCompare(b.vod_name || '', 'zh'));
-    } else if (sortBy === 'source') {
-      list = [...list].sort((a, b) => (a.site_name || '').localeCompare(b.site_name || '', 'zh'));
-    }
-    return list;
-  }, [results, sourceFilter, sortBy]);
-
-  const isStreaming = loading && progress.total > 0;
+    if (posters.length || !siteKey || !id) return;
+    const controller = new AbortController();
+    const query = new URLSearchParams({ site_key: siteKey, id });
+    fetch(`http://localhost:3000/api/thumbnail?${query}`, { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (data?.vod_pic && !controller.signal.aborted) setThumbnail(data.vod_pic); })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [posters.length, siteKey, id]);
 
   return (
-    <div className="space-y-5">
-      {/* 搜索框 */}
-      <form onSubmit={handleSearch} className="flex gap-3">
-        <div className="relative flex-1">
-          <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            placeholder={type ? `浏览${type}...` : '输入关键词搜索...'}
-            autoFocus
-            className="w-full h-12 pl-11 pr-4 bg-zinc-900 border border-zinc-700 rounded-xl text-white placeholder-zinc-500 text-lg focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-all"
-          />
+    <span className="search-poster" aria-hidden="true">
+      <Clapperboard size={32} strokeWidth={1.35} />
+      {poster && (
+        <img key={poster} src={proxyImg(poster)} alt="" loading="lazy" decoding="async"
+          onError={() => setIndex(index + 1)} />
+      )}
+    </span>
+  );
+}
+
+function SearchResultCard({ result }: { result: SearchResult }) {
+  const { item, sources } = result;
+  const favorite = useFavoriteStore(state => state.items.find(saved =>
+    saved.site_key === item.site_key && saved.vod_id === item.vod_id ||
+    sources.some(source => saved.site_key === source.key && String(saved.vod_id) === String(source.id))
+  ));
+  const add = useFavoriteStore(state => state.addToFavorites);
+  const remove = useFavoriteStore(state => state.removeFromFavorites);
+  const favoriteLabel = favorite ? '取消收藏' : '收藏';
+  const meta = [...new Set([item.vod_year, item.type_name, item.vod_area].filter(Boolean))].join(' · ');
+  const sourceNames = sources.map(source => source.name).join('、');
+
+  return (
+    <li className="search-result">
+      <Link className="search-result-link" to={detailLink(item)} aria-label={`查看 ${item.vod_name}`}>
+        <div className="search-result-cover">
+          <SearchPoster key={JSON.stringify([item.site_key, item.vod_id, result.posters])} result={result} />
+          {item.vod_remarks && <span className="search-result-remark" title={item.vod_remarks}>{item.vod_remarks}</span>}
+        </div>
+        <div className="search-result-copy">
+          <h2 title={item.vod_name}>{item.vod_name}</h2>
+          {meta && <p className="search-result-meta" title={meta}>{meta}</p>}
+          {sources.length > 0 && (
+            <span className="search-result-sources" title={sourceNames}>
+              <Layers size={13} />
+              <span>{sources.length > 1 ? `${sources.length} 个来源` : sourceNames}</span>
+            </span>
+          )}
+        </div>
+      </Link>
+      <button type="button" className="search-icon-button search-favorite" title={favoriteLabel}
+        aria-label={`${favoriteLabel} ${item.vod_name}`} aria-pressed={Boolean(favorite)}
+        onClick={() => favorite ? remove(favorite) : add(item)}>
+        <Heart size={16} fill={favorite ? 'currentColor' : 'none'} />
+      </button>
+    </li>
+  );
+}
+
+function SearchResults({ query }: { query: string }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [keyword, setKeyword] = useState(query);
+  const [items, setItems] = useState<MediaItem[]>(() => searchCache.get(query) ?? []);
+  const [status, setStatus] = useState<SearchStatus>(query ? 'loading' : 'done');
+  const [progress, setProgress] = useState({ completed: 0, total: 0, phase: '' });
+  const [sourceKey, setSourceKey] = useState('');
+  const [sort, setSort] = useState<SortOrder>('default');
+  const [attempt, setAttempt] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const activeSearch = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!query) return;
+    const controller = new AbortController();
+    activeSearch.current = controller;
+    const received = new Map<string, MediaItem>();
+    let merged: MediaItem[] | undefined;
+    setStatus('loading');
+    setProgress({ completed: 0, total: 0, phase: '' });
+
+    void searchMediaStream(
+      query,
+      videos => {
+        if (controller.signal.aborted || merged) return;
+        for (const video of videos) {
+          const key = `${video.site_key}:${video.vod_id || video.vod_name}`;
+          const previous = received.get(key);
+          if (!previous?.vod_pic) received.set(key, video);
+        }
+        setItems(Array.from(received.values()));
+      },
+      next => {
+        if (!controller.signal.aborted) setProgress({ ...next, phase: next.phase || '' });
+      },
+      controller.signal,
+      videos => {
+        if (controller.signal.aborted) return;
+        merged = videos;
+        setItems(videos);
+      },
+    ).then(() => {
+      if (controller.signal.aborted) return;
+      const results = merged ?? Array.from(received.values());
+      if (searchCache.size >= 20 && !searchCache.has(query)) {
+        const oldest = searchCache.keys().next().value;
+        if (oldest !== undefined) searchCache.delete(oldest);
+      }
+      searchCache.set(query, results);
+      setItems(results);
+      setStatus('done');
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatus('error');
+    });
+
+    return () => controller.abort();
+  }, [query, attempt]);
+
+  const groups = useMemo(() => groupSearchResults(items), [items]);
+  const sources = useMemo(() => {
+    const counts = new Map<string, { name: string; count: number }>();
+    for (const group of groups) {
+      for (const source of group.sources) {
+        const previous = counts.get(source.key);
+        counts.set(source.key, { name: source.name, count: (previous?.count ?? 0) + 1 });
+      }
+    }
+    return counts;
+  }, [groups]);
+
+  const visible = useMemo(() => {
+    const selected = sourceKey
+      ? groups.filter(group => group.sources.some(source => source.key === sourceKey))
+      : groups;
+    if (sort === 'name') return [...selected].sort((a, b) => a.item.vod_name.localeCompare(b.item.vod_name, 'zh'));
+    if (sort === 'source') return [...selected].sort((a, b) =>
+      (a.sources[0]?.name || '').localeCompare(b.sources[0]?.name || '', 'zh'));
+    return selected;
+  }, [groups, sourceKey, sort]);
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const text = keyword.trim();
+    if (!text) return;
+    if (text === query && searchParams.has('wd')) setAttempt(value => value + 1);
+    else setSearchParams({ wd: text });
+  };
+
+  const cancel = () => {
+    activeSearch.current?.abort();
+    setStatus('cancelled');
+  };
+
+  const loading = status === 'loading';
+  const progressPercent = progress.total > 0 ? Math.min(100, progress.completed / progress.total * 100) : 0;
+  const notice = loading
+    ? progress.phase === 'scanning' ? '正在扩大搜索范围' : '正在搜索资源站'
+    : status === 'error' ? '搜索失败' : status === 'cancelled' ? '搜索已停止' : '';
+
+  return (
+    <section className="search-page" aria-labelledby="search-heading">
+      <h1 id="search-heading">{query ? '搜索结果' : '搜索'}</h1>
+      <form className="search-form" role="search" onSubmit={submit}>
+        <div className="search-field">
+          <Search size={19} aria-hidden="true" />
+          <input ref={input} value={keyword} onChange={event => setKeyword(event.target.value)}
+            type="search" aria-label="搜索影片、剧集或演员" placeholder="搜索影片、剧集或演员" autoFocus={!query} />
           {keyword && (
-            <button
-              type="button"
-              onClick={() => { setKeyword(''); inputRef.current?.focus(); }}
-              className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-zinc-500 hover:text-white"
-            >
-              <X size={16} />
+            <button className="search-icon-button" type="button" aria-label="清空关键词" title="清空关键词"
+              onClick={() => { setKeyword(''); input.current?.focus(); }}>
+              <X size={17} />
             </button>
           )}
         </div>
-        {loading ? (
-          <button
-            type="button"
-            onClick={cancelSearch}
-            className="px-5 h-12 bg-red-500/20 hover:bg-red-500/30 text-red-400 rounded-xl text-sm font-medium transition-colors shrink-0"
-          >
-            取消
-          </button>
-        ) : (
-          <button
-            type="submit"
-            className="px-5 h-12 bg-brand-500 hover:bg-brand-600 rounded-xl text-sm font-medium transition-colors shrink-0"
-          >
-            搜索
-          </button>
-        )}
+        <button type="submit" className="search-submit" disabled={!keyword.trim()}>搜索</button>
       </form>
 
-      {/* 搜索状态提示 */}
-      {scanning && (
-        <div className="flex items-center gap-2 text-xs text-amber-400 bg-amber-500/10 px-3 py-2 rounded-lg">
-          <div className="w-3 h-3 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-          正在扩大搜索范围，扫描更多页面中...
-        </div>
-      )}
-      {/* SSE 进度 */}
-      {isStreaming && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>正在搜索 {progress.total} 个源...</span>
-            <span>{progress.completed}/{progress.total}</span>
-          </div>
-          <div className="h-1 bg-zinc-800 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-brand-500 rounded-full transition-all duration-300"
-              style={{ width: `${progress.total > 0 ? (progress.completed / progress.total) * 100 : 0}%` }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* 筛选 + 排序 */}
-      {results.length > 0 && !isStreaming && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setSourceFilter(null)}
-            className={`px-3 py-1 rounded-lg text-xs transition-colors ${
-              sourceFilter === null ? 'bg-brand-500 text-white' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
-            }`}
-          >
-            全部 ({results.length})
-          </button>
-          {sourceNames.map(name => {
-            const count = results.filter(item => item.site_name === name).length;
-            return (
-              <button
-                key={name}
-                onClick={() => setSourceFilter(name)}
-                className={`px-3 py-1 rounded-lg text-xs transition-colors ${
-                  sourceFilter === name ? 'bg-brand-500 text-white' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'
-                }`}
-              >
-                {name} ({count})
-              </button>
-            );
-          })}
-          <div className="flex-1" />
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortKey)}
-            className="bg-zinc-800 border border-zinc-700 rounded-lg text-xs text-zinc-400 px-3 py-1.5 focus:outline-none focus:border-zinc-600"
-          >
-            <option value="default">默认排序</option>
-            <option value="name">按名称</option>
-            <option value="source">按来源</option>
-          </select>
-        </div>
-      )}
-
-      {/* 非 SSE loading */}
-      {loading && !isStreaming && (
-        <div className="flex items-center justify-center py-20">
-          <div className="w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" />
-        </div>
-      )}
-
-      {/* 结果 */}
-      {(isStreaming || filtered.length > 0) && (
-        <>
-          <p className="text-sm text-zinc-500">
-            {isStreaming
-              ? `已找到 ${results.length} 个结果，搜索中...`
-              : `共 ${filtered.length} 个结果`}
-            {searchStats && !isStreaming && (
-              <span className="ml-2 text-xs text-zinc-600">
-                {searchStats.indexHits > 0 && `演员索引 ${searchStats.indexHits} 条`}
-                {searchStats.indexHits > 0 && searchStats.cmsHits > 0 && ` + `}
-                {searchStats.cmsHits > 0 && `站点搜索 ${searchStats.cmsHits} 条`}
-              </span>
+      {query && (
+        <div className="search-toolbar">
+          <div className="search-summary" role="status">
+            <span><strong>{visible.length}</strong> 部作品</span>
+            {notice && <span className="search-notice">{notice}</span>}
+            {loading && <button type="button" className="search-text-action" onClick={cancel}>停止</button>}
+            {status === 'error' && (
+              <button type="button" className="search-text-action" onClick={() => setAttempt(value => value + 1)}>重试</button>
             )}
-          </p>
-          {actorLike && indexCoverage > 0 && (
-            <p className="text-xs text-zinc-600 mt-1">
-              索引已覆盖 {indexCoverage.toLocaleString()} 条记录
-              {indexCoverage < 10000 && '，结果可能不完整，浏览分类可扩展索引'}
-            </p>
+          </div>
+          {(groups.length > 0 || sourceKey) && (
+            <div className="search-filters">
+              <label className="search-select">
+                <Layers size={15} aria-hidden="true" />
+                <select aria-label="筛选来源" value={sourceKey} onChange={event => setSourceKey(event.target.value)}>
+                  <option value="">全部来源</option>
+                  {sourceKey && !sources.has(sourceKey) && <option value={sourceKey}>{sourceKey}（0）</option>}
+                  {Array.from(sources, ([key, source]) => (
+                    <option key={key} value={key}>{source.name}（{source.count}）</option>
+                  ))}
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </label>
+              <label className="search-select">
+                <ArrowUpDown size={14} aria-hidden="true" />
+                <select aria-label="排序" value={sort} onChange={event => setSort(event.target.value as SortOrder)}>
+                  <option value="default">默认排序</option>
+                  <option value="name">按片名</option>
+                  <option value="source">按来源</option>
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </label>
+            </div>
           )}
-          <MediaGrid
-            items={isStreaming ? results : filtered}
-            onClick={(item) => navigate(detailLink(item))}
-          />
-        </>
-      )}
-
-      {/* 空结果 */}
-      {!loading && results.length === 0 && (wd || type) && (
-        <div className="flex flex-col items-center justify-center py-20 text-zinc-500 gap-2">
-          <Search size={40} className="opacity-30" />
-          <p className="text-lg">未找到相关内容</p>
-          <p className="text-sm">换个关键词试试</p>
+          {loading && (
+            <div className="search-progress" aria-hidden="true">
+              <span className={progress.total > 0 ? '' : 'is-indeterminate'}
+                style={progress.total > 0 ? { width: `${progressPercent}%` } : undefined} />
+            </div>
+          )}
         </div>
       )}
 
-      {!loading && results.length === 0 && !wd && !type && (
-        <div className="flex flex-col items-center justify-center py-20 text-zinc-500 gap-2">
-          <Search size={40} className="opacity-30" />
-          <p className="text-lg">搜索你想看的内容</p>
+      {visible.length > 0 ? (
+        <ul className="search-results" aria-label="搜索结果列表">
+          {visible.map(result => <SearchResultCard result={result} key={result.key} />)}
+        </ul>
+      ) : !loading && (
+        <div className="search-empty">
+          <Search size={28} strokeWidth={1.4} aria-hidden="true" />
+          <p>{!query ? '搜索你想看的内容' : status === 'error' ? '暂时无法获取结果' :
+            status === 'cancelled' ? '没有已找到的作品' : '没有找到相关作品'}</p>
         </div>
       )}
-    </div>
+    </section>
   );
+}
+
+export default function SearchPage() {
+  const [params] = useSearchParams();
+  const query = (params.get('wd') || params.get('type') || '').trim();
+  return <SearchResults key={query} query={query} />;
 }

@@ -18,8 +18,32 @@ import SplashScreen from './components/SplashScreen';
 import DisclaimerDialog from './components/dialogs/DisclaimerDialog';
 import DonationDialog from './components/dialogs/DonationDialog';
 import { shouldShowStartupNotice, acknowledgeStartupNotice } from './utils/version';
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import { useHistoryStore } from 'shared';
+import { playerLink } from './utils/navigate';
+import { publishTraySnapshot, setTrayRecent, useTrayEvent } from './utils/tray';
 
 type DialogState = 'none' | 'disclaimer' | 'donation';
+
+function TrayBridge() {
+  const navigate = useNavigate();
+  const recent = useHistoryStore(state => state.entries[0]);
+  useTrayEvent('tray:navigate', path => navigate(path));
+  useTrayEvent('tray:request-snapshot', publishTraySnapshot);
+
+  useEffect(() => {
+    setTrayRecent(recent ? {
+      title: recent.item.vod_name,
+      episodeTitle: recent.episodeTitle,
+      poster: recent.item.vod_pic,
+      position: recent.playPosition,
+      duration: recent.duration,
+      path: playerLink(recent.item, recent.sourceIndex, recent.episodeIndex),
+    } : null);
+  }, [recent]);
+
+  return null;
+}
 
 export default function App() {
   const navigate = useNavigate();
@@ -40,7 +64,6 @@ export default function App() {
   /** 免责声明 —— 退出应用（通过 Rust 同时清理后端进程） */
   const handleExit = useCallback(async () => {
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
       await invoke('exit_app');
     } catch {
       // 网页开发环境无法退出宿主进程，关闭弹窗以便继续调试。
@@ -73,6 +96,7 @@ export default function App() {
 
   return (
     <>
+      {isTauri() && <TrayBridge />}
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<HomePage />} />
