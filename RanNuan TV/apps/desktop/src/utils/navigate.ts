@@ -1,4 +1,4 @@
-import type { MediaItem } from 'shared';
+import type { MediaItem, PlaySource } from 'shared';
 
 /** 站点 key → 中文名称映射 */
 export const SITE_NAMES: Record<string, string> = {
@@ -7,6 +7,8 @@ export const SITE_NAMES: Record<string, string> = {
   bfzy: '暴风资源',
   suoni: '索尼资源',
   bdzy: '百度资源',
+  xgzy: '西瓜资源',
+  dytt: '电影天堂资源',
   kfzy: '快帆资源',
   lszy: '乐视资源',
 };
@@ -24,6 +26,14 @@ export function itemSiteName(item: MediaItem | { site_key: string; site_name?: s
   return SITE_NAMES[item.site_key] || item.site_name || item.site_key;
 }
 
+export function defaultPlaybackSourceIndex(siteKey: string | undefined, sources: PlaySource[]): number {
+  if (siteKey !== 'xgzy') return 0;
+  const hlsIndex = sources.findIndex(source =>
+    source.episodes.some(episode => /\.m3u8(?:[?#]|$)/i.test(episode.url)),
+  );
+  return Math.max(0, hlsIndex);
+}
+
 /** 生成播放页链接（直接跳转播放器，支持断点续播 + 指定集数） */
 export function playerLink(
   item: MediaItem | { site_key: string; vod_id: string },
@@ -32,7 +42,9 @@ export function playerLink(
 ): string {
   const base = `/player/${item.site_key}/${item.vod_id}`;
   const params = new URLSearchParams();
-  if (sourceIndex !== undefined && sourceIndex > 0) params.set('src', String(sourceIndex));
+  if (sourceIndex !== undefined && (sourceIndex > 0 || (sourceIndex === 0 && item.site_key === 'xgzy'))) {
+    params.set('src', String(sourceIndex));
+  }
   if (episodeIndex !== undefined && episodeIndex > 0) params.set('ep', String(episodeIndex));
   const qs = params.toString();
   return qs ? `${base}?${qs}` : base;

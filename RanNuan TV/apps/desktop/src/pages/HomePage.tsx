@@ -12,6 +12,7 @@ const sections: { key: keyof DoubanHomeData; label: string; icon: string; path: 
   { key: 'zongyi',    label: '综艺',   icon: '🎪', path: '/variety', count: 12 },
   { key: 'dongman',   label: '动漫',   icon: '🐱', path: '/anime', count: 12 },
 ];
+const homeKeys = ['hot', 'dianshiju', 'dianying', 'zongyi', 'dongman'] as const;
 
 export default function HomePage() {
   const [doubanData, setDoubanData] = useState<DoubanHomeData | null>(null);
@@ -45,6 +46,25 @@ export default function HomePage() {
     });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => {
+      void getDoubanHome(controller.signal).then(data => {
+        if (controller.signal.aborted) return;
+        setDoubanData(current => {
+          if (!current) return data;
+          const merged = { ...current };
+          for (const key of homeKeys) {
+            if (data[key]?.length) merged[key] = data[key];
+          }
+          return merged;
+        });
+      }).catch(() => {});
+    }, 10 * 60 * 1000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [loading]);
 
   const resolveHomeTarget = useCallback((title: string) => {
     const key = title.trim();
@@ -163,7 +183,7 @@ export default function HomePage() {
   }
 
   // 空数据
-  if (!doubanData || !doubanData.hot?.length) {
+  if (!homeKeys.some(key => doubanData?.[key]?.length)) {
     return (
       <div className="flex flex-col items-center justify-center py-20 text-zinc-500 gap-3">
         <span className="text-4xl">🎬</span>
@@ -183,18 +203,22 @@ export default function HomePage() {
       </div>
 
       {/* Banner */}
-      <div className="animate-reveal -mx-2 sm:-mx-4 lg:-mx-8 mb-10">
-        <Banner items={bannerItems} onPlay={handleBannerPlay} onDetail={handleBannerDetail} />
-      </div>
+      {bannerItems.length > 0 && (
+        <div className="animate-reveal -mx-2 sm:-mx-4 lg:-mx-8 mb-10">
+          <Banner items={bannerItems} onPlay={handleBannerPlay} onDetail={handleBannerDetail} />
+        </div>
+      )}
 
       {/* 热门推荐 */}
-      <Section title="热门推荐" icon="🔥" moreLink="/movie" delay={0}>
-        <DoubanGrid items={doubanData.hot.slice(0, 18)} onClick={handleClick} onPreview={resolveHomeTarget} />
-      </Section>
+      {!!doubanData?.hot?.length && (
+        <Section title="热门推荐" icon="🔥" moreLink="/movie" delay={0}>
+          <DoubanGrid items={doubanData.hot.slice(0, 18)} onClick={handleClick} onPreview={resolveHomeTarget} />
+        </Section>
+      )}
 
       {/* 各分类 */}
       {sections.map((section, idx) => {
-        const items = doubanData[section.key] || [];
+        const items = doubanData?.[section.key] || [];
         if (!items.length) return null;
         return (
           <Section key={section.key} title={section.label} icon={section.icon} moreLink={section.path} delay={idx + 1}>

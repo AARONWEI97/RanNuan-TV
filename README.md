@@ -12,7 +12,7 @@
 
 ## ✨ 特性
 
-- 🎬 **5 站聚合** — 量子资源 / 非凡影视 / 暴风资源 / 索尼资源 / 百度资源，多源自动合并去重
+- 🎬 **7 站聚合** — 量子资源 / 非凡影视 / 暴风资源 / 索尼资源 / 百度资源 / 西瓜资源 / 电影天堂资源，多源自动合并去重
 - 🖥️ **Windows 桌面端** — Tauri + React 19 + hls.js/flv.js，原生桌面体验
 - 📱 **Android 移动端** — Kotlin + Jetpack Compose + Media3 ExoPlayer，爱优腾级播放器交互
 - 📺 **Android TV 端** — 基于 TVBoxOS 改造，支持遥控器导航、TV 播放器控制栏和统一品牌视觉
@@ -33,7 +33,7 @@
                     │  MACCMS CMS 站点   │
                     │  lzzy / ffzy /    │
                     │  bfzy / suoni /   │
-                    │  bdzy (5站聚合)   │
+                    │ bdzy / xgzy / dytt│
                     └────────┬─────────┘
                              │ HTTP
                     ┌────────▼─────────┐

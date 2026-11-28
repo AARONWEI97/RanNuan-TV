@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, type ReactNode, type RefObject } from 'react';
 import {
   Play, Pause, Volume2, VolumeX, Maximize, Minimize,
   ArrowLeft, Gauge, PictureInPicture2, SkipForward, SkipBack,
@@ -9,13 +9,14 @@ import { useHlsPlayer } from './hlsPlayer';
 interface Props {
   src: string;
   title?: string;
-  sources?: { name: string; url: string }[];
   episodes?: { title: string; url: string; index?: number }[];
   currentEpisodeIndex?: number;
-  currentSourceIndex?: number;
+  fullscreenTarget: RefObject<HTMLDivElement | null>;
+  playbackOptions?: (onSelect: () => void) => ReactNode;
+  playbackOptionsTitle: string;
+  errorOverlay?: ReactNode;
   savedPosition?: number; // 上次播放位置（秒）
   onBack?: () => void;
-  onSourceChange?: (url: string) => void;
   onEpisodeChange?: (index: number) => void;
   onError?: (message: string) => void;
   onTimeUpdate?: (time: number, duration: number) => void;
@@ -23,20 +24,10 @@ interface Props {
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-function NowPlayingBars({ className = '' }: { className?: string }) {
-  return (
-    <span className={`flex h-4 w-5 items-end justify-center gap-0.5 ${className}`} aria-hidden>
-      <span className="w-1 rounded-full bg-white animate-now-playing-bar" style={{ animationDelay: '0ms' }} />
-      <span className="w-1 rounded-full bg-white animate-now-playing-bar" style={{ animationDelay: '150ms' }} />
-      <span className="w-1 rounded-full bg-white animate-now-playing-bar" style={{ animationDelay: '300ms' }} />
-    </span>
-  );
-}
-
 export default function VideoPlayer({
-  src, title, sources, episodes, currentEpisodeIndex = 0,
-  currentSourceIndex = 0,
-  savedPosition = 0, onBack, onSourceChange, onEpisodeChange,
+  src, title, episodes, currentEpisodeIndex = 0, fullscreenTarget,
+  playbackOptions, playbackOptionsTitle, errorOverlay,
+  savedPosition = 0, onBack, onEpisodeChange,
   onError, onTimeUpdate,
 }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -160,8 +151,10 @@ export default function VideoPlayer({
 
   // --- 全屏 ---
   useEffect(() => {
+    const target = fullscreenTarget.current;
+    setIsFullscreen(document.fullscreenElement === target && target !== null);
     const onFS = () => {
-      const isFS = !!document.fullscreenElement;
+      const isFS = document.fullscreenElement === target && target !== null;
       setIsFullscreen(isFS);
       if (!isFS) {
         // 退出全屏后强制重绘，修复 Android WebView 黑屏问题
@@ -177,7 +170,7 @@ export default function VideoPlayer({
     };
     document.addEventListener('fullscreenchange', onFS);
     return () => document.removeEventListener('fullscreenchange', onFS);
-  }, []);
+  }, [fullscreenTarget]);
 
   // --- 下一集连播 ---
   const nextEpisode = useCallback(() => {
@@ -263,7 +256,7 @@ export default function VideoPlayer({
   };
 
   const toggleFullscreen = () => {
-    const el = containerRef.current;
+    const el = fullscreenTarget.current;
     if (!el) return;
     if (document.fullscreenElement) document.exitFullscreen();
     else el.requestFullscreen().catch(() => {});
@@ -326,7 +319,6 @@ export default function VideoPlayer({
   const currentEp = episodes?.[currentEpisodeIndex];
   const hasPrev = episodes && currentEpisodeIndex > 0;
   const hasNext = episodes && currentEpisodeIndex < episodes.length - 1;
-  const hasEpisodeDrawer = !!episodes && episodes.length > 1;
   const playedPercent = duration > 0 ? Math.min(Math.max((currentTime / duration) * 100, 0), 100) : 0;
   const bufferedPercent = duration > 0 ? Math.min(Math.max((buffered / duration) * 100, 0), 100) : 0;
   const thumbPercent = Math.min(Math.max(playedPercent, 1), 99);
@@ -415,7 +407,9 @@ export default function VideoPlayer({
       </div>
 
       {/* ====== 全屏选集抽屉 ====== */}
-      {isFullscreen && hasEpisodeDrawer && (
+      {errorOverlay}
+
+      {isFullscreen && playbackOptions && (
         <div className={`absolute inset-0 z-40 transition-all duration-300 ${showEpisodeDrawer ? 'pointer-events-auto' : 'pointer-events-none'}`}>
           <div
             className={`absolute inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-300 ${showEpisodeDrawer ? 'opacity-100' : 'opacity-0'}`}
@@ -425,8 +419,10 @@ export default function VideoPlayer({
             <div className="flex h-full flex-col">
               <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
                 <div className="min-w-0">
-                  <p className="text-white text-sm font-medium">选集</p>
-                  <p className="text-white/35 text-xs truncate mt-0.5">{title || '当前播放'} · {currentEpisodeIndex + 1}/{episodes?.length || 0}</p>
+                  <p className="text-white text-sm font-medium">{playbackOptionsTitle}</p>
+                  <p className="text-white/55 text-xs truncate mt-0.5" title={currentEp?.title}>
+                    {[title || '当前播放', currentEp?.title].filter(Boolean).join(' · ')}
+                  </p>
                 </div>
                 <button
                   onClick={() => setShowEpisodeDrawer(false)}
@@ -437,31 +433,11 @@ export default function VideoPlayer({
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto custom-scrollbar p-4">
-                <div className="grid grid-cols-4 gap-2">
-                  {episodes?.map((ep, index) => {
-                    const active = index === currentEpisodeIndex;
-                    return (
-                      <button
-                        key={`${ep.url}-${index}`}
-                        onClick={() => {
-                          onEpisodeChange?.(index);
-                          setShowEpisodeDrawer(false);
-                        }}
-                        className={`relative h-11 rounded-xl border text-xs font-medium transition-all ${
-                          active
-                            ? 'bg-brand-500 text-white border-brand-300/40 shadow-lg shadow-brand-500/25'
-                            : 'bg-white/[0.04] text-zinc-400 border-white/[0.05] hover:bg-white/[0.10] hover:text-white hover:border-white/10'
-                        }`}
-                        title={ep.title}
-                      >
-                        <span className={active ? 'opacity-20' : ''}>{index + 1}</span>
-                        {active && <NowPlayingBars className="absolute inset-0 m-auto" />}
-                      </button>
-                    );
-                  })}
+              {showEpisodeDrawer && (
+                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4">
+                  {playbackOptions(() => setShowEpisodeDrawer(false))}
                 </div>
-              </div>
+              )}
             </div>
           </aside>
         </div>
@@ -579,12 +555,12 @@ export default function VideoPlayer({
           )}
 
           {/* 全屏选集 */}
-          {isFullscreen && hasEpisodeDrawer && (
+          {isFullscreen && playbackOptions && (
             <button onClick={() => { setShowEpisodeDrawer(true); setShowControls(true); }}
               className="px-2 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 text-white/55 hover:text-white hover:bg-white/5"
-              title="选集"
+              title={playbackOptionsTitle}
             >
-              <ListVideo size={15} />选集
+              <ListVideo size={15} />{playbackOptionsTitle}
             </button>
           )}
 
@@ -626,7 +602,7 @@ export default function VideoPlayer({
           </button>
 
           {/* 全屏 */}
-          <button onClick={toggleFullscreen}
+          <button onClick={toggleFullscreen} title={isFullscreen ? '退出全屏 (F)' : '全屏 (F)'}
             className="p-1.5 text-white/60 hover:text-white hover:bg-white/5 rounded-lg transition-all"
           >
             {isFullscreen ? <Minimize size={19} /> : <Maximize size={19} />}

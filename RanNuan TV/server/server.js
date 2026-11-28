@@ -4,6 +4,8 @@ const bodyParser = require('body-parser');
 const cors = require('cors');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { indexItems, searchByActor, isLikelyActor, hasIndexFor, getStats, saveToDisk, loadFromDisk } = require('./actorIndex');
 
 const app = express();
@@ -32,23 +34,42 @@ app.use(express.static(PUBLIC_DIR));
 // ==================== 站点 API 配置 ====================
 // api: CMS API 地址
 // detail: 网站域名（用于爬虫回退，格式参考 MoonTVPlus）
-const LZZY_API_PRIMARY = "https://cj.lziapi.com/api.php/provide/vod";
-const LZZY_API_FALLBACK = "https://cj.lzcaiji.com/api.php/provide/vod";
+const LZZY_API_PRIMARY = "https://lzzyapi.com/api.php/provide/vod/";
+const LZZY_API_FALLBACKS = [
+    "https://cj.lziapi.com/api.php/provide/vod/",
+    "https://cj.lzcaiji.com/api.php/provide/vod/",
+];
+const FFZY_API_PRIMARY = "https://api.ffzyapi.com/api.php/provide/vod/";
+const FFZY_API_FALLBACK = "https://cj2.ffzyapi.com/api.php/provide/vod/";
+const BFZY_API_PRIMARY = "https://apibfzy.com/api.php/provide/vod/";
 const DEFAULT_SITES = [
-    { key: "lzzy",  name: "量子资源", api: LZZY_API_PRIMARY, fallbackApis: [LZZY_API_FALLBACK], detail: "https://cj.lziapi.com", active: true },
-    { key: "ffzy",  name: "非凡影视", api: "http://cj.ffzyapi.com/api.php/provide/vod",  detail: "http://cj.ffzyapi.com",  active: true },
-    { key: "bfzy",  name: "暴风资源", api: "https://bfzyapi.com/api.php/provide/vod",     detail: "https://bfzyapi.com",     active: true },
+    { key: "lzzy",  name: "量子资源", api: LZZY_API_PRIMARY, fallbackApis: LZZY_API_FALLBACKS, detail: "https://lzzyapi.com", active: true },
+    { key: "ffzy",  name: "非凡影视", api: FFZY_API_PRIMARY, fallbackApis: [FFZY_API_FALLBACK], detail: "https://api.ffzyapi.com", active: true },
+    { key: "bfzy",  name: "暴风资源", api: BFZY_API_PRIMARY, detail: "https://apibfzy.com", active: true },
     { key: "suoni", name: "索尼资源", api: "https://suoniapi.com/api.php/provide/vod",    detail: "https://suoniapi.com",    active: true },
     { key: "kfzy",  name: "快帆资源", api: "https://api.kuaifan.tv/api.php/provide/vod",  detail: "https://www.kuaifan.tv",  active: true },
     { key: "lszy",  name: "乐视资源", api: "https://leshiapi.com/api.php/provide/vod",    detail: "https://leshiapi.com",    active: true },
     { key: "hwk",   name: "海外看",   api: "https://haiwaikan.com/api.php/provide/vod",   detail: "https://haiwaikan.com",   active: true },
     { key: "bdzy",  name: "百度资源", api: "https://api.apibdzy.com/api.php/provide/vod", detail: "https://apibdzy.com",     active: true },
+    { key: "xgzy",  name: "西瓜资源", api: "https://caiji.xgzyapi.com/api.php/provide/vod/", detail: "https://xgzy.tv", active: true },
+    { key: "dytt",  name: "电影天堂资源", api: "https://api.dyttcj.com/api.php/provide/vod/", detail: "https://dyttzyw.com", active: true },
 ];
+
+const LEGACY_CMS_APIS = {
+    lzzy: LZZY_API_FALLBACKS,
+    ffzy: ["https://cj.ffzyapi.com/api.php/provide/vod/"],
+    bfzy: ["https://bfzyapi.com/api.php/provide/vod/"],
+};
+
+function normalizeCmsApi(api) {
+    return String(api || '').replace(/^http:\/\//, 'https://').replace(/\/+$/, '');
+}
 
 // 采集站偶尔会按服务器出口屏蔽某个域名。请求失败时切换同站备用域名，
 // 一旦备用地址成功，后续请求会直接复用它，避免每次先等待坏地址超时。
 const CMS_API_GROUPS = [
-    [LZZY_API_PRIMARY, LZZY_API_FALLBACK],
+    [LZZY_API_PRIMARY, ...LZZY_API_FALLBACKS],
+    [FFZY_API_PRIMARY, FFZY_API_FALLBACK],
 ];
 const cmsProbeClient = axios.create();
 const cmsPreferredApis = CMS_API_GROUPS.map(() => null);
@@ -60,8 +81,8 @@ async function resolveCmsApi(groupIndex) {
 
     const group = CMS_API_GROUPS[groupIndex];
     cmsApiProbePromises[groupIndex] = Promise.any(group.map(async api => {
-        const response = await cmsProbeClient.get(`${api}?ac=videolist&pg=1&out=json`, { timeout: 3500 });
-        if (!response.data || typeof response.data !== 'object') throw new Error('invalid CMS response');
+        const response = await cmsProbeClient.get(`${api}?ac=list&pg=1&out=json`, { timeout: 3500 });
+        if (!Array.isArray(response.data?.list ?? response.data?.data)) throw new Error('invalid CMS response');
         return api;
     })).catch(() => group[0]).then(api => {
         cmsPreferredApis[groupIndex] = api;
@@ -146,9 +167,11 @@ function getDB() {
         const sites = dbSites.map(site => {
             const defaultSite = DEFAULT_SITES.find(item => item.key === site.key);
             if (!defaultSite) return site;
-            // 已有 db.json 会保留旧的量子地址；仅对官方旧地址迁移，用户自定义地址不覆盖。
-            if (site.key === 'lzzy' && [LZZY_API_PRIMARY, LZZY_API_FALLBACK].includes(site.api)) {
-                return { ...defaultSite, ...site, api: LZZY_API_PRIMARY, fallbackApis: [LZZY_API_FALLBACK] };
+            // 已保存的官方地址随内置配置更新，自定义站点和启用状态继续使用原配置。
+            const legacyApis = LEGACY_CMS_APIS[site.key];
+            const api = normalizeCmsApi(site.api);
+            if (legacyApis && [defaultSite.api, ...legacyApis].some(official => normalizeCmsApi(official) === api)) {
+                return { ...defaultSite, ...site, api: defaultSite.api, fallbackApis: defaultSite.fallbackApis };
             }
             return { ...defaultSite, ...site };
         });
@@ -185,8 +208,8 @@ app.get('/api/check', async (req, res) => {
 
 // ==================== 工具函数 ====================
 
-// 当前可正常响应的站点（快帆/乐视/海外已死）
-const WORKING_SITES = ['lzzy', 'ffzy', 'bfzy', 'suoni', 'bdzy'];
+// 共享后端聚合的 CMS 站点
+const WORKING_SITES = ['lzzy', 'ffzy', 'bfzy', 'suoni', 'bdzy', 'xgzy', 'dytt'];
 
 // 被墙的 CDN 域名（量子资源三个 CDN 全部被墙：ECONNRESET/TIMEOUT）
 const BLOCKED_CDNS = ['pic.lzzypic.com', 'img.lzzyimg.com', 'img.lzipic.com'];
@@ -206,7 +229,7 @@ const SEARCH_DETAIL_ENRICH_LIMIT_PER_SITE = 24;
 const ACTOR_SCAN_PAGES = 2;
 const ACTOR_SCAN_TYPE_IDS_PER_CATEGORY = 2;
 const ACTOR_SCAN_DETAIL_LIMIT_PER_PAGE = 18;
-const CATEGORY_CACHE_VERSION = 'v6';
+const CATEGORY_CACHE_VERSION = 'v7';
 const CATEGORY_DISK_CACHE_TTL = 24 * 60 * 60 * 1000;
 const CATEGORY_PREWARM_CATEGORIES = ['movie', 'tv', 'variety', 'anime', 'shortDrama', 'sports'];
 const CATEGORY_PREWARM_PAGE_SIZES = [30, 20];
@@ -263,9 +286,25 @@ const SITE_TYPE_IDS = {
     tv:         [30, 31,32,33,34,35,36,37,38],
     variety:    [45, 46,47,48,49],
     anime:      [39, 40,41,42,43,44],
-    // 暴风短剧有子类：65重生 66穿越 67言情 68反转 69总裁 70闪婚 71脑洞 72仙侠 74AI漫
-    shortDrama: [58, 65,66,67,68,69,70,71,72,74],
+    // apibfzy.com 的短剧子类编号为 59–66、68。67 对应福利。
+    shortDrama: [58, 59,60,61,62,63,64,65,66,68],
     sports:     [53, 54,55,56,57],                   // 54=足球 55=篮球 56=网球 57=斯诺克
+  },
+  xgzy: {
+    movie:      [1, 6,7,8,9,10,11,12,20,34,37],
+    tv:         [2, 13,14,15,16,21,22,23,24],
+    variety:    [3, 25,26,27,28],
+    anime:      [4, 29,30,31,32,33],
+    shortDrama: [36, 38,39,40,41,42,43,44,45],
+    sports:     [46, 47,48],
+  },
+  dytt: {
+    movie:      [1, 6,7,8,9,10,11,12,20,34,37],
+    tv:         [2, 13,14,15,16,21,22,23,24],
+    variety:    [3, 25,26,27,28],
+    anime:      [4, 29,30,31,32,33],
+    shortDrama: [36],
+    sports:     [],
   },
 };
 
@@ -277,6 +316,8 @@ const SITE_ROOT_TYPE_IDS = {
   suoni: { movie: 1,  tv: 2,  variety: 3,  anime: 4,  sports: 48 },
   bdzy:  { movie: 1,  tv: 2,  variety: 3,  anime: 4,  sports: 48 },
   bfzy:  { movie: 20, tv: 30, variety: 45, anime: 39, shortDrama: 58, sports: 53 },
+  xgzy:  { movie: 1,  tv: 2,  variety: 3,  anime: 4,  shortDrama: 36, sports: 46 },
+  dytt:  { movie: 1,  tv: 2,  variety: 3,  anime: 4,  shortDrama: 36 },
 };
 // 分类名到站点 type_name 的映射（用于动态发现其他站点）
 const CATEGORY_TYPE_NAMES = {
@@ -300,55 +341,55 @@ const CATEGORY_TYPE_NAMES = {
 //   bfzy — 综艺：46大陆 47港台 48日韩 49欧美
 const SUB_TYPE_MAP = {
   movie: {
-    '动作': { lzzy: 6,  ffzy: 6,  suoni: 6,  bdzy: 6,  bfzy: 21 },
-    '喜剧': { lzzy: 7,  ffzy: 7,  suoni: 7,  bdzy: 7,  bfzy: 22 },
-    '爱情': { lzzy: 8,  ffzy: 8,  suoni: 8,  bdzy: 8,  bfzy: 25 },
-    '科幻': { lzzy: 9,  ffzy: 9,  suoni: 9,  bdzy: 9,  bfzy: 24 },
-    '恐怖': { lzzy: 10, ffzy: 10, suoni: 10, bdzy: 10, bfzy: 23 },
-    '剧情': { lzzy: 11, ffzy: 11, suoni: 11, bdzy: 11, bfzy: 26 },
-    '战争': { lzzy: 12, ffzy: 12, suoni: 12, bdzy: 12, bfzy: 27 },
-    // 「动画」标准站无独立 movie 动画 type_id（20=纪录片），仅 bfzy 有 50=动画片
-    '动画': { lzzy: 49, suoni: 39, bdzy: 39, bfzy: 50 },
+    '动作': { lzzy: 6,  ffzy: 6,  suoni: 6,  bdzy: 6,  bfzy: 21, xgzy: 6, dytt: 6 },
+    '喜剧': { lzzy: 7,  ffzy: 7,  suoni: 7,  bdzy: 7,  bfzy: 22, xgzy: 7, dytt: 7 },
+    '爱情': { lzzy: 8,  ffzy: 8,  suoni: 8,  bdzy: 8,  bfzy: 25, xgzy: 8, dytt: 8 },
+    '科幻': { lzzy: 9,  ffzy: 9,  suoni: 9,  bdzy: 9,  bfzy: 24, xgzy: 9, dytt: 9 },
+    '恐怖': { lzzy: 10, ffzy: 10, suoni: 10, bdzy: 10, bfzy: 23, xgzy: 10, dytt: 10 },
+    '剧情': { lzzy: 11, ffzy: 11, suoni: 11, bdzy: 11, bfzy: 26, xgzy: 11, dytt: 11 },
+    '战争': { lzzy: 12, ffzy: 12, suoni: 12, bdzy: 12, bfzy: 27, xgzy: 12, dytt: 12 },
+    // 动画电影的分类 ID 由各站单独定义。
+    '动画': { lzzy: 49, suoni: 39, bdzy: 39, bfzy: 50, xgzy: 37, dytt: 37 },
   },
   tv: {
     // 索尼/百度编号不标准：13=国产 14=欧美 15=韩 16=日 17=港 18=台 19=泰
-    '国产': { lzzy: 13, ffzy: 13, suoni: 13, bdzy: 13, bfzy: 31 },
-    '港剧': { lzzy: 14, ffzy: 14, suoni: 17, bdzy: 17, bfzy: 33 },
-    '台剧': { lzzy: 21, ffzy: 21, suoni: 18, bdzy: 18, bfzy: 35 },
-    '日剧': { lzzy: 22, ffzy: 22, suoni: 16, bdzy: 16, bfzy: 36 },
-    '韩剧': { lzzy: 15, ffzy: 15, suoni: 15, bdzy: 15, bfzy: 34 },
-    '美剧': { lzzy: 16, ffzy: 16, suoni: 14, bdzy: 14, bfzy: 32 },
-    '泰剧': { lzzy: 24, ffzy: 24, suoni: 19, bdzy: 19, bfzy: 38 },
+    '国产': { lzzy: 13, ffzy: 13, suoni: 13, bdzy: 13, bfzy: 31, xgzy: 13, dytt: 13 },
+    '港剧': { lzzy: 14, ffzy: 14, suoni: 17, bdzy: 17, bfzy: 33, xgzy: 14, dytt: 14 },
+    '台剧': { lzzy: 21, ffzy: 21, suoni: 18, bdzy: 18, bfzy: 35, xgzy: 21, dytt: 21 },
+    '日剧': { lzzy: 22, ffzy: 22, suoni: 16, bdzy: 16, bfzy: 36, xgzy: 22, dytt: 22 },
+    '韩剧': { lzzy: 15, ffzy: 15, suoni: 15, bdzy: 15, bfzy: 34, xgzy: 15, dytt: 15 },
+    '美剧': { lzzy: 16, ffzy: 16, suoni: 14, bdzy: 14, bfzy: 32, xgzy: 16, dytt: 16 },
+    '泰剧': { lzzy: 24, ffzy: 24, suoni: 19, bdzy: 19, bfzy: 38, xgzy: 24, dytt: 24 },
   },
   anime: {
     // 索尼/百度动漫：44=港台(标准32) 45=海外(标准33)，39=动画电影
-    '日漫':   { lzzy: 30, ffzy: 30, suoni: 30, bdzy: 30, bfzy: 41 },
-    '国漫':   { lzzy: 29, ffzy: 29, suoni: 29, bdzy: 29, bfzy: 40 },
-    '欧美':   { lzzy: 31, ffzy: 31, suoni: 31, bdzy: 31, bfzy: 42 },
-    '剧场版': { lzzy: 49, suoni: 39, bdzy: 39, bfzy: 50 },
+    '日漫':   { lzzy: 30, ffzy: 30, suoni: 30, bdzy: 30, bfzy: 41, xgzy: 30, dytt: 30 },
+    '国漫':   { lzzy: 29, ffzy: 29, suoni: 29, bdzy: 29, bfzy: 40, xgzy: 29, dytt: 29 },
+    '欧美':   { lzzy: 31, ffzy: 31, suoni: 31, bdzy: 31, bfzy: 42, xgzy: 31, dytt: 31 },
+    '剧场版': { lzzy: 49, suoni: 39, bdzy: 39, bfzy: 50, xgzy: 37, dytt: 37 },
   },
   variety: {
     // 索尼/百度综艺：26=日韩 27=港台（标准站 26=港台 27=日韩，互换）
-    '大陆综艺': { lzzy: 25, ffzy: 25, suoni: 25, bdzy: 25, bfzy: 46 },
-    '港台综艺': { lzzy: 26, ffzy: 26, suoni: 27, bdzy: 27, bfzy: 47 },
-    '日韩综艺': { lzzy: 27, ffzy: 27, suoni: 26, bdzy: 26, bfzy: 48 },
-    '欧美综艺': { lzzy: 28, ffzy: 28, suoni: 28, bdzy: 28, bfzy: 49 },
+    '大陆综艺': { lzzy: 25, ffzy: 25, suoni: 25, bdzy: 25, bfzy: 46, xgzy: 25, dytt: 25 },
+    '港台综艺': { lzzy: 26, ffzy: 26, suoni: 27, bdzy: 27, bfzy: 47, xgzy: 26, dytt: 26 },
+    '日韩综艺': { lzzy: 27, ffzy: 27, suoni: 26, bdzy: 26, bfzy: 48, xgzy: 27, dytt: 27 },
+    '欧美综艺': { lzzy: 28, ffzy: 28, suoni: 28, bdzy: 28, bfzy: 49, xgzy: 28, dytt: 28 },
   },
   // 体育：量子/索尼/暴风均有子类，标准站 lzzy=37-40, 索尼=49-52, bfzy=54-57
   sports: {
-    '足球':   { lzzy: 37, bfzy: 54, suoni: 50, bdzy: 50 },
-    '篮球':   { lzzy: 38, bfzy: 55, suoni: 49, bdzy: 49 },
+    '足球':   { lzzy: 37, bfzy: 54, suoni: 50, bdzy: 50, xgzy: 47 },
+    '篮球':   { lzzy: 38, bfzy: 55, suoni: 49, bdzy: 49, xgzy: 48 },
     '网球':   { lzzy: 39, bfzy: 56 },
     '斯诺克': { lzzy: 40, bfzy: 57, suoni: 52, bdzy: 52 },
   },
-  // 短剧：仅暴风和索尼有子类
+  // 短剧子类按各站分类树映射。
   shortDrama: {
-    '现代言情': { bfzy: 67, suoni: 69, bdzy: 69 },
-    '古装仙侠': { bfzy: 72, suoni: 66, bdzy: 66 },
-    '穿越年代': { bfzy: 66, suoni: 67, bdzy: 67 },
-    '反转爽文': { bfzy: 68, suoni: 65, bdzy: 65 },
-    '女频总裁': { bfzy: 69, suoni: 64, bdzy: 64 },
-    '都市脑洞': { bfzy: 71, suoni: 68, bdzy: 68 },
+    '现代言情': { bfzy: 61, suoni: 69, bdzy: 69, xgzy: 41 },
+    '古装仙侠': { bfzy: 66, suoni: 66, bdzy: 66, xgzy: 43 },
+    '穿越年代': { bfzy: 60, suoni: 67, bdzy: 67, xgzy: 45 },
+    '反转爽文': { bfzy: 62, suoni: 65, bdzy: 65, xgzy: 42 },
+    '女频总裁': { bfzy: 63, suoni: 64, bdzy: 64, xgzy: 38 },
+    '都市脑洞': { bfzy: 65, suoni: 68, bdzy: 68, xgzy: 39 },
   },
 };
 
@@ -379,9 +420,10 @@ function getPriorityScanTypeIds(siteKey, category) {
     tv:     { lzzy: [13,15,16,14,21,22], ffzy: [13,15,16,14,21,22], suoni: [13,15,14,17,18,16], bdzy: [13,15,14,17,18,16], bfzy: [31,34,32,33,35,36] },
     variety:{ lzzy: [25,26,27,28], ffzy: [25,26,27,28], suoni: [25,26,27,28], bdzy: [25,26,27,28], bfzy: [46,47,48,49] },
     anime:  { lzzy: [29,30,31,32,33], ffzy: [29,30,31,32,33], suoni: [29,30,31,44,45], bdzy: [29,30,31,32,33], bfzy: [40,41,42,43,44] },
-    sports: { lzzy: [37,38,39,40], ffzy: [], suoni: [49,50,52], bdzy: [], bfzy: [54,55,56,57] },
+    sports: { lzzy: [37,38,39,40], ffzy: [], suoni: [49,50,52], bdzy: [], bfzy: [54,55,56,57], xgzy: [47,48] },
     };
-    return PRIORITY[category]?.[siteKey] || [];
+    const standardSite = (siteKey === 'xgzy' || siteKey === 'dytt') && category !== 'sports';
+    return PRIORITY[category]?.[standardSite ? 'ffzy' : siteKey] || [];
 }
 // 站点 class 列表缓存（key = site.key）
 const siteClassCache = new Map();
@@ -802,7 +844,7 @@ app.get('/api/home', async (req, res) => {
     const cached = getCached('home');
     if (cached) return res.json(cached);
     
-    const sites = getWorkingSites(); // 5 个可用站点
+    const sites = getWorkingSites();
     
     const hotKeywords = ['电视剧', '电影', '综艺', '动漫'];
     const fetchHot = async () => {
@@ -889,6 +931,10 @@ app.get('/api/home', async (req, res) => {
 // ========== 豆瓣内存缓存 ==========
 const doubanCache = new Map(); // key → { data, ts }
 const DOUBAN_CACHE_TTL = 10 * 60 * 1000; // 10分钟
+const DOUBAN_LIST_HEADERS = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    Referer: 'https://movie.douban.com/',
+};
 
 function getFromCache(key) {
     const item = doubanCache.get(key);
@@ -910,10 +956,7 @@ async function fetchDoubanRaw(type, tag, limit = 20) {
     const doubanUrl = `https://movie.douban.com/j/search_subjects?type=${type}&tag=${encodeURIComponent(tag)}&sort=recommend&page_limit=${Math.min(Number(limit), 20)}`;
     console.log(`[Douban] 请求: ${doubanUrl}`);
     const resp = await axios.get(doubanUrl, {
-        headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Referer': 'https://movie.douban.com/',
-        },
+        headers: DOUBAN_LIST_HEADERS,
         timeout: 8000,
     });
 
@@ -926,6 +969,30 @@ async function fetchDoubanRaw(type, tag, limit = 20) {
         year: (s.title.match(/\((\d{4})\)/) || [])[1] || '',
     }));
     setToCache(cacheKey, subjects);
+    return subjects;
+}
+
+async function fetchDoubanRecentTv(category, type, limit) {
+    const cacheKey = `recent-tv|${category}|${type}|${limit}`;
+    const cached = getFromCache(cacheKey);
+    if (cached) return cached;
+
+    const { data } = await axios.get('https://m.douban.com/rexxar/api/v2/subject/recent_hot/tv', {
+        params: { category, type, start: 0, limit },
+        headers: DOUBAN_LIST_HEADERS,
+        timeout: 8000,
+    });
+    if (!Array.isArray(data?.items)) throw new Error(`Invalid Douban TV list: ${type}`);
+
+    const subjects = data.items.slice(0, limit).map(item => ({
+        id: String(item.id),
+        title: item.title,
+        cover: item.pic?.large || item.pic?.normal || '',
+        rate: item.rating?.value > 0 ? Number(item.rating.value).toFixed(1) : '',
+        url: `https://movie.douban.com/subject/${item.id}/`,
+        year: /^\s*(\d{4})(?:\s*\/|\s*$)/.exec(item.card_subtitle || '')?.[1] || '',
+    }));
+    if (subjects.length) setToCache(cacheKey, subjects);
     return subjects;
 }
 
@@ -974,18 +1041,21 @@ async function fetchDoubanSubject(subjectId) {
 // === 合并首页豆瓣数据（一次请求返回所有分类） ===
 app.get('/api/douban/home', async (req, res) => {
     try {
-        const categories = [
-            { key: 'hot',       type: 'movie', tag: '热门', limit: 18 },
-            { key: 'dianshiju', type: 'tv',    tag: '热门', limit: 12 },
-            { key: 'dianying',  type: 'movie', tag: '最新', limit: 12 },
-            { key: 'zongyi',    type: 'tv',    tag: '综艺', limit: 12 },
-            { key: 'dongman',   type: 'movie', tag: '动画', limit: 12 },
-        ];
-
-        const results = {};
-        await Promise.all(categories.map(async (c) => {
-            results[c.key] = await fetchDoubanRaw(c.type, c.tag, c.limit).catch(() => []);
-        }));
+        const lists = {
+            hot: fetchDoubanRaw('movie', '热门', 18),
+            dianshiju: fetchDoubanRaw('tv', '热门', 12),
+            dianying: fetchDoubanRaw('movie', '最新', 12),
+            zongyi: fetchDoubanRecentTv('show', 'show', 12),
+            dongman: fetchDoubanRecentTv('tv', 'tv_animation', 12),
+        };
+        const results = Object.fromEntries(await Promise.all(Object.entries(lists).map(async ([key, request]) => {
+            try {
+                return [key, await request];
+            } catch (error) {
+                console.error(`[Douban Home] ${key}:`, error.message);
+                return [key, []];
+            }
+        })));
 
         // 为 hot 前5条并行拉简介
         const hotItems = results.hot || [];
@@ -1558,7 +1628,7 @@ async function fetchFastCategoryFirstPage({ category, fallbackWd, pageSize, meta
 
     try {
         // 所有请求已经并发发出；在单请求 4 秒预算内收集全部已响应站点，
-        // 不再收到首个结果就取消其余四站。
+        // 收集各站响应后再按站点交错排列。
         await Promise.allSettled(tasks);
     } finally {
         controllers.forEach(controller => controller.abort());
@@ -1873,125 +1943,110 @@ function extractVideoUrlFromSharePage(html, baseUrl) {
     return null;
 }
 
-// === 视频代理（参考 KVideo，重写 M3U8 + CORS + 流代理 + 分享页解析） ===
+// === 视频代理（重写 M3U8、流式转发和分享页解析） ===
 app.get('/api/proxy', async (req, res) => {
     const { url } = req.query;
-    if (!url) return res.status(400).send('Missing url');
-    
-    try {
-        let targetUrl = decodeURIComponent(url);
-        let isM3u8 = targetUrl.endsWith('.m3u8') || targetUrl.includes('.m3u8');
-        
-        // 非 m3u8 URL：先尝试获取，检测是否为分享页
-        if (!isM3u8) {
-            try {
-                const headResp = await axios.get(targetUrl, {
-                    timeout: 15000,
-                    headers: {
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-                        'Referer': new URL(targetUrl).origin,
-                    },
-                    validateStatus: s => s < 400,
-                    responseType: 'text',
-                });
-                
-                const contentType = headResp.headers['content-type'] || '';
-                const content = headResp.data || '';
-                
-                // 如果是 HLS 内容（即使 URL 不以 .m3u8 结尾）
-                if (typeof content === 'string' && content.trim().startsWith('#EXTM3U')) {
-                    isM3u8 = true;
-                }
-                // 如果是分享页 HTML，提取真实视频地址
-                else if (contentType.includes('text/html') && typeof content === 'string') {
-                    const resolved = extractVideoUrlFromSharePage(content, targetUrl);
-                    if (resolved) {
-                        console.log('[Proxy] Share page resolved:', targetUrl.substring(0, 60) + '...', '->', resolved.substring(0, 80) + '...');
-                        targetUrl = resolved;
-                        isM3u8 = targetUrl.endsWith('.m3u8') || targetUrl.includes('.m3u8');
-                    } else {
-                        // 无法解析，返回错误
-                        return res.status(502).json({ error: '无法解析分享页视频地址', message: '该链接是分享页而非直接视频地址' });
-                    }
-                }
-            } catch (checkErr) {
-                // 检查失败回退，直接按二进制流处理
-                console.log('[Proxy] Pre-check failed:', checkErr.message.substring(0, 100));
-            }
-        }
+    if (typeof url !== 'string' || !url) return res.status(400).send('Missing url');
 
-        if (isM3u8) {
-            // M3U8 文本：获取并重写内部 URL
-            const resp = await axios.get(targetUrl, {
-                timeout: 15000,
-                headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-                responseType: 'text',
-            });
-            const content = typeof resp.data === 'string' ? resp.data : '';
-            
-            // 如果返回的不是合法 m3u8（可能是重定向到 HTML）
-            if (!content.trim().startsWith('#EXTM3U')) {
-                const resolved = extractVideoUrlFromSharePage(content, targetUrl);
-                if (resolved) {
-                    targetUrl = resolved;
-                    const retryResp = await axios.get(targetUrl, {
-                        timeout: 15000,
-                        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-                        responseType: 'text',
-                    });
-                    return res.send(retryResp.data);
-                }
-                return res.status(502).json({ error: 'Invalid M3U8 response', message: '返回内容不是合法的 M3U8' });
-            }
-            
-            const lines = content.split('\n');
-            const base = new URL(targetUrl);
-            const origin = `${req.protocol}://${req.get('host')}`;
-            
-            const processed = lines.map(line => {
-                const trimmed = line.trim();
-                if (trimmed.match(/^#EXT-X-(KEY|MAP|MEDIA):/) && trimmed.includes('URI="')) {
-                    return trimmed.replace(/URI="([^"]+)"/, (_, uri) => {
-                        try { return `URI="${origin}/api/proxy?url=${encodeURIComponent(new URL(uri, base).toString())}"`; }
-                        catch { return line; }
-                    });
-                }
-                if (trimmed.startsWith('#') || !trimmed) return line;
-                if (trimmed.includes('/api/proxy')) return line;
-                try { return `${origin}/api/proxy?url=${encodeURIComponent(new URL(trimmed, base).toString())}`; }
-                catch { return line; }
-            });
-            
-            res.set('Content-Type', 'application/vnd.apple.mpegurl');
-            res.set('Access-Control-Allow-Origin', '*');
-            res.set('Cache-Control', 'no-cache');
-            res.send(processed.join('\n'));
-        } else {
-            // TS/MP4 二进制：流式代理
-            const resp = await axios.get(targetUrl, {
+    const controller = new AbortController();
+    const stopUpstream = () => controller.abort();
+    res.once('close', stopUpstream);
+    let upstream;
+
+    try {
+        let targetUrl = new URL(url);
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const isMediaFile = /\.(?:ts|m4s|mp4|flv|webm|mkv|avi|mov|wmv|m4v|ogg)$/i.test(targetUrl.pathname);
+            const response = await axios.get(targetUrl.href, {
                 responseType: 'stream',
-                timeout: 30000,
+                timeout: isMediaFile ? 30000 : 15000,
+                signal: controller.signal,
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-                    'Range': req.headers.range || '',
+                    Referer: targetUrl.origin,
+                    'Accept-Encoding': 'identity',
+                    ...(req.headers.range ? { Range: req.headers.range } : {}),
                 },
             });
-            // 再次检查 Content-Type，以防返回了 HTML 错误页
-            const ct = resp.headers['content-type'] || '';
-            if (ct.includes('text/html')) {
-                return res.status(502).json({ error: '视频源返回了 HTML 页面', message: '可能已过期或被拦截' });
+
+            upstream = response.data;
+            const base = new URL(response.request?.res?.responseUrl || targetUrl.href);
+            const contentType = response.headers['content-type'] || '';
+            const chunks = [];
+            const body = upstream[Symbol.asyncIterator]();
+            // 检查响应开头，兼容没有扩展名或 Content-Type 不准确的播放列表。
+            let prefixSize = 0;
+            while (prefixSize < 64) {
+                const { value, done } = await body.next();
+                if (done) break;
+                chunks.push(value);
+                prefixSize += value.length;
             }
-            res.set('Content-Type', ct || 'video/mp2t');
-            res.set('Access-Control-Allow-Origin', '*');
+            const prefix = Buffer.concat(chunks, prefixSize).toString('utf8').trimStart();
+            const isPlaylist = prefix.startsWith('#EXTM3U');
+            const isHtml = /text\/html|application\/xhtml\+xml/i.test(contentType) ||
+                /^(?:<!doctype\s+html\b|<(?:html|head|body)\b)/i.test(prefix);
+
+            if (isPlaylist) {
+                for await (const chunk of body) chunks.push(chunk);
+                const content = Buffer.concat(chunks).toString('utf8');
+                const origin = req.protocol + '://' + req.get('host');
+                const proxyUri = uri => origin + '/api/proxy?url=' + encodeURIComponent(new URL(uri, base).href);
+                const processed = content.split('\n').map(line => {
+                    const trimmed = line.trim();
+                    try {
+                        if (/^#EXT-X-(KEY|MAP|MEDIA):/.test(trimmed)) {
+                            return trimmed.replace(/URI="([^"]+)"/g, (_, uri) => 'URI="' + proxyUri(uri) + '"');
+                        }
+                        if (!trimmed || trimmed.startsWith('#') || trimmed.includes('/api/proxy')) return line;
+                        return proxyUri(trimmed);
+                    } catch {
+                        return line;
+                    }
+                });
+                res.set('Content-Type', 'application/vnd.apple.mpegurl');
+                res.set('Cache-Control', 'no-cache');
+                return res.send(processed.join('\n'));
+            }
+
+            if (isHtml) {
+                for await (const chunk of body) chunks.push(chunk);
+                const resolved = extractVideoUrlFromSharePage(Buffer.concat(chunks).toString('utf8'), base);
+                if (attempt === 0 && resolved) {
+                    targetUrl = new URL(resolved);
+                    continue;
+                }
+                return res.status(502).json({ error: '无法解析分享页视频地址' });
+            }
+
+            if (/\.m3u8?$/i.test(base.pathname) || /mpegurl/i.test(contentType)) {
+                return res.status(502).json({ error: 'Invalid M3U8 response' });
+            }
+
+            // 把已检查的字节和剩余内容按原顺序转发，分片只请求一次。
+            async function* mediaBody() {
+                yield* chunks;
+                yield* body;
+            }
+            res.status(response.status);
+            res.set('Content-Type', contentType || 'video/mp2t');
             res.set('Cache-Control', 'no-cache');
-            if (resp.headers['content-length']) {
-                res.set('Content-Length', resp.headers['content-length']);
+            const responseHeaders = ['accept-ranges', 'content-range'];
+            if (!response.request?.res?.headers?.['content-encoding']) responseHeaders.push('content-length');
+            for (const header of responseHeaders) {
+                if (response.headers[header]) res.set(header, response.headers[header]);
             }
-            resp.data.pipe(res);
+            return await pipeline(Readable.from(mediaBody()), res);
         }
-    } catch (e) {
-        console.error('[Proxy] Error:', e.message);
-        res.status(502).json({ error: 'Proxy failed', message: e.message });
+    } catch (error) {
+        error.response?.data?.destroy?.();
+        if (controller.signal.aborted) return;
+        console.error('[Proxy] Error:', error.message);
+        if (!res.headersSent) res.status(502).json({ error: 'Proxy failed', message: error.message });
+        else res.destroy();
+    } finally {
+        res.removeListener('close', stopUpstream);
+        upstream?.destroy();
     }
 });
 

@@ -27,8 +27,12 @@ data class MediaItem(
     val title: String = "",
     val cover: String? = null,
     val year: String? = null,
-    val type: String? = null
-)
+    val type: String? = null,
+    val rate: String? = null
+) {
+    val displayRating: String?
+        get() = rate?.takeIf { it.isNotBlank() } ?: rating?.takeIf { it > 0 }?.toString()
+}
 
 data class MediaDetail(
     @SerializedName("vod_id") val vodId: String = "",

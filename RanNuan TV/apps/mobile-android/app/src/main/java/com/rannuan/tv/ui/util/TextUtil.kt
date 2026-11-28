@@ -31,7 +31,9 @@ private val SITE_SOURCE_PREFIX = mapOf(
     "ffzy"  to ("非凡" to listOf("feifan", "ff")),
     "bfzy"  to ("暴风" to listOf("bfzy", "bf")),
     "suoni" to ("索尼" to listOf("suoni", "soni")),
-    "bdzy"  to ("百度" to listOf("baidu", "bd"))
+    "bdzy"  to ("百度" to listOf("baidu", "bd")),
+    "xgzy"  to ("西瓜" to listOf("xigua")),
+    "dytt"  to ("电影天堂" to listOf("dytt"))
 )
 
 private val SOURCE_NAME_MAP = mapOf(
@@ -41,7 +43,11 @@ private val SOURCE_NAME_MAP = mapOf(
     "ffm3u8"  to "非凡.线路二",
     "bfzym3u8" to "暴风.线路一",
     "sonim3u8" to "索尼.线路一",
-    "bdm3u8"  to "百度.线路一"
+    "bdm3u8"  to "百度.线路一",
+    "xigua" to "西瓜.线路一",
+    "xiguam3u8" to "西瓜.线路二",
+    "dytt" to "电影天堂.线路一",
+    "dyttm3u8" to "电影天堂.线路二"
 )
 
 /**

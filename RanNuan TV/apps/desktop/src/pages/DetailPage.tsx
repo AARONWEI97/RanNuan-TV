@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { getDetail, getMultiDetail, parsePlaySources, useFavoriteStore } from 'shared';
 import type { MediaDetail, MultiDetailItem, MediaItem } from 'shared';
 import { Clock, Users, Calendar, Globe, Heart, Search, ArrowLeft, Server } from 'lucide-react';
-import { siteChineseName } from '../utils/navigate';
+import { defaultPlaybackSourceIndex, siteChineseName } from '../utils/navigate';
 import { stripHtml } from '../utils/text';
 
 function proxyImg(rawUrl: string): string {
@@ -27,7 +27,7 @@ export default function DetailPage() {
   const [activeSiteIdx, setActiveSiteIdx] = useState(0);
 
   const [loading, setLoading] = useState(true);
-  const [sourceIdx, setSourceIdx] = useState(0);
+  const [selectedSourceIdx, setSelectedSourceIdx] = useState<number | null>(null);
   const [episodeFilter, setEpisodeFilter] = useState('');
   const [episodeRange, setEpisodeRange] = useState(0);
 
@@ -40,7 +40,7 @@ export default function DetailPage() {
     setDetail(null);
     setMultiDetails([]);
     setActiveSiteIdx(0);
-    setSourceIdx(0);
+    setSelectedSourceIdx(null);
     setEpisodeFilter('');
     setEpisodeRange(0);
 
@@ -87,6 +87,7 @@ export default function DetailPage() {
   const sources = currentDetail
     ? parsePlaySources(currentDetail.vod_play_from || '', currentDetail.vod_play_url || '', realSiteKey)
     : [];
+  const sourceIdx = selectedSourceIdx ?? defaultPlaybackSourceIndex(realSiteKey, sources);
   const currentSource = sources[sourceIdx];
 
   const filteredEpisodes = useMemo(() => {
@@ -253,7 +254,7 @@ export default function DetailPage() {
               {multiDetails.map((md, i) => (
                 <button
                   key={md.site_key}
-                  onClick={() => { setActiveSiteIdx(i); setSourceIdx(0); setEpisodeFilter(''); setEpisodeRange(0); }}
+                  onClick={() => { setActiveSiteIdx(i); setSelectedSourceIdx(null); setEpisodeFilter(''); setEpisodeRange(0); }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                     i === activeSiteIdx
                       ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/25'
@@ -272,7 +273,7 @@ export default function DetailPage() {
               {sources.map((s, i) => (
                 <button
                   key={i}
-                  onClick={() => { setSourceIdx(i); setEpisodeFilter(''); setEpisodeRange(0); }}
+                  onClick={() => { setSelectedSourceIdx(i); setEpisodeFilter(''); setEpisodeRange(0); }}
                   className={`px-4 py-1.5 rounded-lg text-sm transition-colors ${
                     i === sourceIdx
                       ? 'bg-brand-500 text-white'

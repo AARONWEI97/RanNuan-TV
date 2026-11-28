@@ -348,10 +348,10 @@ fun BannerCarousel(items: List<MediaItem>, onPlay: (MediaItem) -> Unit, onDetail
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (item.rating != null) {
+                            item.displayRating?.let { rating ->
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "⭐ ${item.rating}",
+                                    "⭐ $rating",
                                     color = Brand400,
                                     style = MaterialTheme.typography.bodySmall
                                 )
@@ -572,7 +572,7 @@ fun MediaCard(item: MediaItem, onClick: (MediaItem) -> Unit) {
             )
 
             // 评分胶囊（右上角）
-            if (item.rating != null) {
+            item.displayRating?.let { rating ->
                 Surface(
                     color = Zinc950.copy(alpha = 0.75f),
                     shape = ShapePill,
@@ -581,7 +581,7 @@ fun MediaCard(item: MediaItem, onClick: (MediaItem) -> Unit) {
                         .padding(6.dp)
                 ) {
                     Text(
-                        "⭐${item.rating}",
+                        "⭐$rating",
                         color = Brand400,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)

@@ -235,8 +235,8 @@ export async function getDoubanRecommend(type: string = 'movie', tag: string = '
 }
 
 /** 豆瓣首页合并数据（一次请求返回所有分类） */
-export async function getDoubanHome(): Promise<DoubanHomeData> {
-  const res = await fetch(`${API_BASE}/api/douban/home`);
+export async function getDoubanHome(signal?: AbortSignal): Promise<DoubanHomeData> {
+  const res = await fetch(`${API_BASE}/api/douban/home`, { signal });
   if (!res.ok) return { hot: [], dianshiju: [], dianying: [], zongyi: [], dongman: [] };
   return res.json();
 }
@@ -275,6 +275,8 @@ const SITE_SOURCE_PREFIX: Record<string, { name: string; prefixes: string[] }> =
   bfzy:   { name: '暴风', prefixes: ['bfzy', 'bf'] },
   suoni:  { name: '索尼', prefixes: ['suoni', 'soni'] },
   bdzy:   { name: '百度', prefixes: ['baidu', 'bd'] },
+  xgzy:   { name: '西瓜', prefixes: ['xigua'] },
+  dytt:   { name: '电影天堂', prefixes: ['dytt'] },
 };
 
 /** 源名称中文化：原始名 → 中文显示名 */
@@ -291,6 +293,10 @@ const SOURCE_NAME_MAP: Record<string, string> = {
   'sonim3u8': '索尼.线路一',
   // 百度资源
   'bdm3u8': '百度.线路一',
+  'xigua': '西瓜.线路一',
+  'xiguam3u8': '西瓜.线路二',
+  'dytt': '电影天堂.线路一',
+  'dyttm3u8': '电影天堂.线路二',
 };
 
 function formatSourceName(rawName: string, idx: number, siteKey?: string): string {

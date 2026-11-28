@@ -4,7 +4,7 @@ import { getDetail, getMultiDetail, parsePlaySources, searchMedia, getCategory, 
 import type { MediaDetail, MediaItem, MultiDetailItem } from 'shared';
 import VideoPlayer from '../components/player/VideoPlayer';
 import { AlertTriangle, RefreshCw, Calendar, Globe, Play, ChevronRight, ChevronLeft, Users } from 'lucide-react';
-import { detailLink, siteChineseName } from '../utils/navigate';
+import { defaultPlaybackSourceIndex, detailLink, siteChineseName } from '../utils/navigate';
 import { proxyImg } from '../utils/imageProxy';
 import { stripHtml } from '../utils/text';
 
@@ -99,14 +99,15 @@ function EpisodesList({
               key={realIdx}
               onClick={() => onSelect(realIdx)}
               title={ep.title}
-              className={`relative h-8 px-1.5 rounded-lg text-[11px] font-medium transition-all ${
+              aria-current={active ? 'true' : undefined}
+              className={`flex min-h-8 min-w-0 max-w-full items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium transition-all ${
                 active
                   ? 'bg-brand-500 text-white shadow shadow-brand-500/20'
                   : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.10] hover:text-zinc-200 border border-white/[0.03]'
               }`}
             >
-              <span className={`block max-w-[10rem] truncate ${active ? 'opacity-20' : ''}`}>{ep.title}</span>
-              {active && <NowPlayingBars className="absolute right-1.5 top-1/2 -translate-y-1/2" />}
+              <span className="min-w-0 break-words">{ep.title || realIdx + 1}</span>
+              {active && <NowPlayingBars className="shrink-0" />}
             </button>
           );
         })}
@@ -118,13 +119,16 @@ function EpisodesList({
 export default function PlayerPage() {
   const { siteKey, id } = useParams<{ siteKey?: string; id?: string }>();
   const [searchParams] = useSearchParams();
-  const srcIdx = parseInt(searchParams.get('src') || '0', 10);
+  const sourceParam = searchParams.get('src');
   const epIdx = parseInt(searchParams.get('ep') || '0', 10);
   const keysParam = searchParams.get('keys') || '';
   const navigate = useNavigate();
 
   const [detail, setDetail] = useState<MediaDetail | null>(null);
+  const sources = useMemo(() => detail ? parsePlaySources(detail.vod_play_from || '', detail.vod_play_url || '', siteKey) : [], [detail, siteKey]);
+  const srcIdx = sourceParam === null ? defaultPlaybackSourceIndex(siteKey, sources) : parseInt(sourceParam || '0', 10);
   const [loaded, setLoaded] = useState(false);
+  const fullscreenTarget = useRef<HTMLDivElement>(null);
 
   const [relatedVideos, setRelatedVideos] = useState<MediaItem[]>([]);
   const [relatedLoading, setRelatedLoading] = useState(false);
@@ -132,7 +136,7 @@ export default function PlayerPage() {
   const relatedAbortRef = useRef<AbortController | null>(null);
 
   const { entries, addToHistory, updatePlayPosition, setEpisodeContext } = useHistoryStore();
-  const [multiSources, setMultiSources] = useState<{ siteKey: string; siteName: string; vodId: string; sources: ReturnType<typeof parsePlaySources> }[]>([]);
+  const [multiSources, setMultiSources] = useState<MultiDetailItem[]>([]);
   const [activeTabSite, setActiveTabSite] = useState<string>(siteKey || '');
   const [activeTabSource, setActiveTabSource] = useState(srcIdx);
 
@@ -152,19 +156,22 @@ export default function PlayerPage() {
   // ---- 数据加载 ----
   useEffect(() => {
     if (!siteKey || !id) return;
+    let cancelled = false;
     const loadAll = async () => {
       const d = await getDetail(siteKey, id);
+      if (cancelled) return;
       if (d) {
         setDetail(d);
-        if (d.vod_name && keysParam) {
+        if (d.vod_name) {
           getMultiDetail(d.vod_name, keysParam).then((multiDetails: MultiDetailItem[]) => {
-            setMultiSources(multiDetails.map(md => ({ siteKey: md.site_key, siteName: md.site_name, vodId: md.vod_id, sources: parsePlaySources(md.vod_play_from || '', md.vod_play_url || '', md.site_key) })));
+            if (!cancelled) setMultiSources(multiDetails);
           }).catch(() => {});
         }
       }
       setLoaded(true);
     };
     loadAll();
+    return () => { cancelled = true; };
   }, [siteKey, id, keysParam]);
 
   // ---- 推荐 ----
@@ -199,7 +206,6 @@ export default function PlayerPage() {
   const handleVideoError = (error: string) => { if (!useProxy) { setUseProxy(true); setVideoError(''); return; } setVideoError(error); };
   const handleRetry = () => { if (retryCount >= MAX_RETRIES) return; setRetryCount(c => c + 1); setVideoError(''); setUseProxy(p => !p); };
 
-  const sources = useMemo(() => detail ? parsePlaySources(detail.vod_play_from || '', detail.vod_play_url || '', siteKey) : [], [detail, siteKey]);
   const currentSource = sources[srcIdx];
   const episodes = currentSource?.episodes.map((ep, i) => ({ title: ep.title, url: ep.url, index: i })) || [];
   const currentEp = episodes[epIdx];
@@ -242,7 +248,91 @@ export default function PlayerPage() {
     historyEntry.playPosition > 0
       ? historyEntry.playPosition
       : 0;
-  const showEpisodes = episodes.length > 1 || multiSources.length > 0;
+  const otherSites = useMemo(() => multiSources.flatMap(site => {
+    if (site.site_key === siteKey) return [];
+    if (!keysParam && detail?.vod_year && site.vod_year && String(detail.vod_year) !== String(site.vod_year)) return [];
+    const lines = parsePlaySources(site.vod_play_from || '', site.vod_play_url || '', site.site_key);
+    return lines.some(line => line.episodes.length > 0) ? [{ site, lines }] : [];
+  }), [detail?.vod_year, keysParam, multiSources, siteKey]);
+  const showEpisodes = episodes.length > 1 || sources.length > 1 || otherSites.length > 0;
+  const panelTitle = episodes.length > 1 ? '选集' : '播放线路';
+
+  const selectPlayback = (nextSite: string, nextId: string, sourceIndex: number, episodeIndex: number, nextDetail?: MediaDetail) => {
+    if (nextSite === siteKey && nextId === id && sourceIndex === srcIdx && episodeIndex === epIdx) return;
+    setUseProxy(false);
+    setVideoError('');
+    setRetryCount(0);
+    if (nextDetail) setDetail(nextDetail);
+    const params = new URLSearchParams(searchParams);
+    params.set('src', String(sourceIndex));
+    params.set('ep', String(episodeIndex));
+    navigate(`/player/${nextSite}/${nextId}?${params}`, { replace: true });
+  };
+
+  const selectedSite = otherSites.find(({ site }) => site.site_key === activeTabSite);
+  const panelSources = selectedSite?.lines || sources;
+  const panelSourceIndex = Math.min(activeTabSource, panelSources.length - 1);
+  const panelEpisodes = panelSources[panelSourceIndex]?.episodes || [];
+  const switchPlayback = (line: number, episode: number) => {
+    const otherSite = selectedSite?.site;
+    selectPlayback(otherSite?.site_key ?? siteKey ?? '', String(otherSite?.vod_id ?? id ?? ''), line, episode, otherSite);
+  };
+
+  const playbackOptions = (onSelect?: () => void) => (
+    <div className="space-y-3">
+      {otherSites.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {[
+            { siteKey: siteKey || '', line: srcIdx, singleEpisode: false, site: undefined },
+            ...otherSites.map(({ site, lines }) => ({
+              siteKey: site.site_key,
+              line: defaultPlaybackSourceIndex(site.site_key, lines),
+              singleEpisode: lines.length === 1 && lines[0].episodes.length === 1,
+              site,
+            })),
+          ].map(({ siteKey: key, line, singleEpisode, site }) => (
+            <button key={key} type="button" aria-pressed={activeTabSite === key}
+              onClick={() => {
+                setActiveTabSite(key);
+                setActiveTabSource(line);
+                if (site && singleEpisode) {
+                  selectPlayback(key, String(site.vod_id), line, 0, site);
+                  onSelect?.();
+                }
+              }}
+              className={`px-2.5 py-1 rounded-lg text-xs transition-all ${activeTabSite === key ? 'bg-brand-500 text-white shadow shadow-brand-500/20' : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08]'}`}>
+              {siteChineseName(key)}
+            </button>
+          ))}
+        </div>
+      )}
+      {panelSources.length > 1 && (
+        <div className="flex flex-wrap gap-1">
+          {panelSources.map((source, index) => (
+            <button key={index} type="button" aria-pressed={index === panelSourceIndex}
+              onClick={() => {
+                setActiveTabSource(index);
+                if (source.episodes.length === 1) {
+                  switchPlayback(index, 0);
+                  onSelect?.();
+                }
+              }}
+              className={`px-2 py-1 rounded-lg text-xs transition-all ${index === panelSourceIndex ? 'bg-brand-500/15 text-brand-400 border border-brand-500/20' : 'bg-white/[0.04] text-zinc-400 hover:text-white'}`}>
+              {source.name}
+            </button>
+          ))}
+        </div>
+      )}
+      {panelEpisodes.length > 1 && (
+        <EpisodesList
+          key={`${activeTabSite}-${panelSourceIndex}`}
+          episodes={panelEpisodes}
+          activeIndex={!selectedSite && panelSourceIndex === srcIdx ? epIdx : -1}
+          onSelect={episode => { switchPlayback(panelSourceIndex, episode); onSelect?.(); }}
+        />
+      )}
+    </div>
+  );
 
   if (!loaded) {
     return (<div className="h-full flex items-center justify-center"><div className="w-10 h-10 border-2 border-brand-500 border-t-transparent rounded-full animate-spin" /></div>);
@@ -262,26 +352,26 @@ export default function PlayerPage() {
   return (
     <div className="-m-6 h-[calc(100vh-64px)] bg-zinc-950 flex overflow-hidden">
       {/* ====== 播放器 ====== */}
-      <div className="flex-1 min-w-0 relative bg-black">
-        {videoError && (
-          <div className="absolute inset-0 z-40 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center gap-4">
-            <div className="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center"><AlertTriangle size={32} className="text-red-400" /></div>
-            <div className="text-center"><p className="text-white text-lg mb-1">播放失败</p><p className="text-zinc-500 text-sm max-w-md">{videoError}</p></div>
-            <button onClick={handleRetry} disabled={retryCount >= MAX_RETRIES}
-              className="flex items-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-600 disabled:opacity-50 rounded-xl font-medium transition-colors">
-              <RefreshCw size={18} />{retryCount >= MAX_RETRIES ? '已达最大重试次数' : `重试 (${retryCount}/${MAX_RETRIES})`}
-            </button>
-          </div>
-        )}
-
+      <div ref={fullscreenTarget} className="flex-1 min-w-0 relative bg-black">
         <VideoPlayer
-          key={`${useProxy ? 'proxy' : 'direct'}-${retryCount}-${srcIdx}-${epIdx}`}
+          key={`${siteKey}-${id}-${useProxy ? 'proxy' : 'direct'}-${retryCount}-${srcIdx}-${epIdx}`}
           src={finalUrl} title={detail?.vod_name}
-          sources={sources.map((s, i) => ({ name: s.name, url: s.episodes[0]?.url || '' }))}
-          episodes={episodes} currentEpisodeIndex={epIdx} currentSourceIndex={srcIdx} savedPosition={savedPosition}
+          episodes={episodes} currentEpisodeIndex={epIdx} savedPosition={savedPosition}
+          fullscreenTarget={fullscreenTarget}
+          playbackOptions={showEpisodes ? playbackOptions : undefined}
+          playbackOptionsTitle={panelTitle}
+          errorOverlay={videoError && (
+            <div className="absolute inset-0 z-10 bg-black/90 backdrop-blur-sm flex flex-col items-center justify-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-red-500/10 flex items-center justify-center"><AlertTriangle size={32} className="text-red-400" /></div>
+              <div className="text-center"><p className="text-white text-lg mb-1">播放失败</p><p className="text-zinc-500 text-sm max-w-md">{videoError}</p></div>
+              <button onClick={handleRetry} disabled={retryCount >= MAX_RETRIES}
+                className="flex items-center gap-2 px-6 py-2.5 bg-brand-500 hover:bg-brand-600 disabled:opacity-50 rounded-xl font-medium transition-colors">
+                <RefreshCw size={18} />{retryCount >= MAX_RETRIES ? '已达最大重试次数' : `重试 (${retryCount}/${MAX_RETRIES})`}
+              </button>
+            </div>
+          )}
           onBack={() => navigate(-1)}
-          onSourceChange={(url) => { const si = sources.findIndex(s => s.episodes.some(e => e.url === url)); if (si >= 0) { const p = new URLSearchParams(searchParams); p.set('src', String(si)); p.set('ep', '0'); navigate(`/player/${siteKey}/${id}?${p}`, { replace: true }); } }}
-          onEpisodeChange={(ei) => { const p = new URLSearchParams(searchParams); p.set('src', String(srcIdx)); p.set('ep', String(ei)); navigate(`/player/${siteKey}/${id}?${p}`, { replace: true }); }}
+          onEpisodeChange={episode => selectPlayback(siteKey || '', id || '', srcIdx, episode)}
           onError={handleVideoError} onTimeUpdate={handleTimeUpdate}
         />
       </div>
@@ -361,66 +451,10 @@ export default function PlayerPage() {
               </>
             )}
 
-            {/* 选集 */}
             {showEpisodes && (
               <div className="bg-white/[0.03] backdrop-blur-md border border-white/[0.05] rounded-xl p-3 space-y-3">
-                <p className="text-zinc-400 text-xs font-medium">选集</p>
-                <div className="flex flex-wrap gap-1">
-                  {sources.length > 0 && (
-                    <button onClick={() => { setActiveTabSite(siteKey || ''); setActiveTabSource(srcIdx); }}
-                      className={`px-2.5 py-1 rounded-lg text-xs transition-all ${activeTabSite === (siteKey || '') ? 'bg-brand-500 text-white shadow shadow-brand-500/20' : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08]'}`}>{siteChineseName(siteKey || '')}</button>
-                  )}
-                  {multiSources.filter(ms => ms.siteKey !== siteKey).map(ms => (
-                    <button key={ms.siteKey} onClick={() => { setActiveTabSite(ms.siteKey); setActiveTabSource(0); }}
-                      className={`px-2.5 py-1 rounded-lg text-xs transition-all ${activeTabSite === ms.siteKey ? 'bg-brand-500 text-white shadow shadow-brand-500/20' : 'bg-white/[0.04] text-zinc-400 hover:bg-white/[0.08]'}`}>{siteChineseName(ms.siteKey)}</button>
-                  ))}
-                </div>
-                {activeTabSite === (siteKey || '') && (() => {
-                  const si = Math.min(activeTabSource, sources.length - 1);
-                  const s = sources[si];
-                  if (!s) return null;
-                  return (
-                    <>
-                      {sources.length > 1 && (
-                        <div className="flex flex-wrap gap-1">
-                          {sources.map((src, i) => (
-                            <button key={i} onClick={() => setActiveTabSource(i)}
-                              className={`px-2 py-1 rounded-lg text-[11px] transition-all ${i === si ? 'bg-brand-500/15 text-brand-400 border border-brand-500/20' : 'bg-white/[0.04] text-zinc-500 hover:text-zinc-300'}`}>{src.name}</button>
-                          ))}
-                        </div>
-                      )}
-                      <EpisodesList
-                        episodes={s.episodes}
-                        activeIndex={si === srcIdx ? epIdx : -1}
-                        onSelect={(ei) => { const p = new URLSearchParams(searchParams); p.set('src', String(si)); p.set('ep', String(ei)); navigate(`/player/${siteKey}/${id}?${p}`, { replace: true }); }}
-                      />
-                    </>
-                  );
-                })()}
-                {activeTabSite !== (siteKey || '') && (() => {
-                  const ms = multiSources.find(m => m.siteKey === activeTabSite);
-                  if (!ms) return null;
-                  const si = Math.min(activeTabSource, ms.sources.length - 1);
-                  const s = ms.sources[si];
-                  if (!s) return null;
-                  return (
-                    <>
-                      {ms.sources.length > 1 && (
-                        <div className="flex flex-wrap gap-1">
-                          {ms.sources.map((src, i) => (
-                            <button key={i} onClick={() => setActiveTabSource(i)}
-                              className={`px-2 py-1 rounded-lg text-[11px] transition-all ${i === si ? 'bg-brand-500/15 text-brand-400 border border-brand-500/20' : 'bg-white/[0.04] text-zinc-500'}`}>{src.name}</button>
-                          ))}
-                        </div>
-                      )}
-                      <EpisodesList
-                        episodes={s.episodes}
-                        activeIndex={-1}
-                        onSelect={(ei) => navigate(`/player/${ms.siteKey}/${ms.vodId}?src=${si}&ep=${ei}&keys=${encodeURIComponent(keysParam)}`, { replace: true })}
-                      />
-                    </>
-                  );
-                })()}
+                <p className="text-zinc-400 text-xs font-medium">{panelTitle}</p>
+                {playbackOptions()}
               </div>
             )}
 

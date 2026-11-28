@@ -77,7 +77,17 @@ fn find_node_executable(server_dir: &Path) -> PathBuf {
 }
 
 fn find_server_js(app: &tauri::App) -> Option<PathBuf> {
-    // 1. Tauri 资源目录（生产打包）
+    // 调试时直接用源码，避免读取上次打包留下的后端副本。
+    #[cfg(debug_assertions)]
+    {
+        let dev_server = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../server/server.js");
+        if dev_server.exists() {
+            println!("[Tauri] 开发路径: {:?}", dev_server);
+            return Some(dev_server);
+        }
+    }
+    // Tauri 资源目录（生产打包）
     if let Ok(resource_dir) = app.path().resource_dir() {
         let resource_server = resource_dir.join("server").join("server.js");
         if resource_server.exists() {
@@ -85,13 +95,7 @@ fn find_server_js(app: &tauri::App) -> Option<PathBuf> {
             return Some(resource_server);
         }
     }
-    // 2. 开发路径（CARGO_MANIFEST_DIR 相对）
-    let dev_server = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../server/server.js");
-    if dev_server.exists() {
-        println!("[Tauri] 开发路径: {:?}", dev_server);
-        return Some(dev_server);
-    }
-    // 3. EXE 自身目录（通用安装路径，适配手动 NSIS 部署）
+    // EXE 自身目录（通用安装路径，适配手动 NSIS 部署）
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(exe_dir) = exe_path.parent() {
             let exe_server = exe_dir.join("server").join("server.js");
@@ -101,7 +105,7 @@ fn find_server_js(app: &tauri::App) -> Option<PathBuf> {
             }
         }
     }
-    // 4. CWD 降级
+    // CWD 降级
     let cwd_server = std::env::current_dir()
         .ok()?
         .join("server")

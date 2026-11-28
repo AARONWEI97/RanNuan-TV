@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -1580,11 +1581,13 @@ fun PlayerScreen(
                                                 showSourceSheet = true
                                             }
                                         )
-                                        PlayerTextAction(
-                                            label = "选集",
-                                            onClick = { showEpisodeSheet = true },
-                                            active = activeSource?.episodes?.size?.let { it > 1 } == true
-                                        )
+                                        if ((activeSource?.episodes?.size ?: 0) > 1) {
+                                            PlayerTextAction(
+                                                label = "选集",
+                                                active = true,
+                                                onClick = { showEpisodeSheet = true }
+                                            )
+                                        }
                                     }
                                     IconButton(
                                         onClick = { isFullscreen = !isFullscreen },
@@ -1724,7 +1727,9 @@ fun PlayerScreen(
                         PortraitPlayerActions(
                             favorited = favorited,
                             onSource = { showSourceSheet = true },
-                            onEpisode = { showEpisodeSheet = true },
+                            onEpisode = if ((activeSource?.episodes?.size ?: 0) > 1) {
+                                { showEpisodeSheet = true }
+                            } else null,
                             onCast = { openCastPanel() },
                             onFavorite = { favorited = FavoritesStore.toggle(context, d) },
                             onShare = { shareCurrentVideo() }
@@ -1732,14 +1737,14 @@ fun PlayerScreen(
                     }
 
                     // ── 选集横滑条（单行，左滑查看更多）──
-                    if (activeSource != null) {
+                    if (activeSource != null && activeSource.episodes.size > 1) {
                         item {
                             Spacer(Modifier.height(12.dp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("选集", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.weight(1f))
                                 TextButton(onClick = { showEpisodeSheet = true }, contentPadding = PaddingValues(0.dp)) {
-                                    Text("全部 ${activeSource.episodes.size}集 >", color = Brand400, fontSize = 12.sp)
+                                    Text("查看全部 >", color = Brand400, fontSize = 12.sp)
                                 }
                             }
                             Spacer(Modifier.height(8.dp))
@@ -1751,7 +1756,7 @@ fun PlayerScreen(
                                     EpisodeButton(
                                         title = ep.title,
                                         selected = eIdx == currentEp,
-                                        modifier = Modifier.width(58.dp).height(34.dp),
+                                        modifier = Modifier.widthIn(min = 58.dp, max = 170.dp).heightIn(min = 34.dp),
                                         fontSize = 12,
                                         onClick = { switchToEpisode(eIdx) }
                                     )
@@ -2499,7 +2504,7 @@ private fun EpisodeSheetContent(
     LaunchedEffect(activeSource, selectedPage, currentEp) {
         val targetIndex = (currentEp - pageStart).coerceAtLeast(0)
         if (selectedPage == currentEpisodePage && targetIndex < pageEpisodes.size) {
-            gridState.scrollToItem(targetIndex / 5)
+            gridState.scrollToItem(targetIndex)
         } else {
             gridState.scrollToItem(0)
         }
@@ -2546,8 +2551,9 @@ private fun EpisodeSheetContent(
             Spacer(Modifier.height(6.dp))
         }
 
+        val hasLongTitles = activeSource.episodes.any { it.title.length > 5 }
         LazyVerticalGrid(
-            columns = GridCells.Fixed(6),
+            columns = if (hasLongTitles) GridCells.Adaptive(126.dp) else GridCells.Fixed(6),
             state = gridState,
             modifier = Modifier
                 .fillMaxWidth()
@@ -2566,7 +2572,7 @@ private fun EpisodeSheetContent(
                 EpisodeButton(
                     title = ep.title,
                     selected = eIdx == currentEp,
-                    modifier = Modifier.fillMaxWidth().height(30.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
                     fontSize = 11,
                     onClick = { onEpisodeSelect(eIdx) }
                 )
@@ -2612,11 +2618,11 @@ private fun EpisodeButton(
         Text(
             title,
             fontSize = fontSize.sp,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             color = if (selected) Brand400 else Zinc300,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.padding(start = 6.dp, end = if (selected) 16.dp else 6.dp)
+            modifier = Modifier.padding(start = 6.dp, end = if (selected) 18.dp else 6.dp, top = 5.dp, bottom = 5.dp)
         )
         if (selected) {
             PlayingBars(
@@ -2783,7 +2789,7 @@ private fun PlayerSeekBar(
 private fun PortraitPlayerActions(
     favorited: Boolean,
     onSource: () -> Unit,
-    onEpisode: () -> Unit,
+    onEpisode: (() -> Unit)?,
     onCast: () -> Unit,
     onFavorite: () -> Unit,
     onShare: () -> Unit
@@ -2793,7 +2799,9 @@ private fun PortraitPlayerActions(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         PortraitPlayerAction(Icons.Outlined.SwapHoriz, "换源", onClick = onSource)
-        PortraitPlayerAction(Icons.AutoMirrored.Outlined.List, "选集", onClick = onEpisode)
+        if (onEpisode != null) {
+            PortraitPlayerAction(Icons.AutoMirrored.Outlined.List, "选集", onClick = onEpisode)
+        }
         PortraitPlayerAction(CastIcon, "投屏", onClick = onCast)
         PortraitPlayerAction(
             if (favorited) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,

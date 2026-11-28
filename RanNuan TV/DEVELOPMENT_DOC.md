@@ -9,7 +9,7 @@
 
 ### 1.1 项目背景
 
-基于 CMS（苹果CMS/MACCMS）视频聚合 API 服务（Node.js + Express，对接 5 个可用影视站点：量子资源 / 非凡影视 / 暴风资源 / 索尼资源 / 百度资源），打造现代化的跨平台视频播放器，覆盖 Windows 桌面端和 Android 移动端。
+基于 CMS（苹果CMS/MACCMS）视频聚合 API 服务（Node.js + Express，配置了量子、非凡、暴风、索尼、百度、西瓜、电影天堂共 7 个资源站），覆盖 Windows 桌面端和 Android 移动端。
 
 ### 1.2 核心目标
 
@@ -30,8 +30,8 @@
 
 ```
 ┌──────────────────────────────────────────────────────┐
-│          CMS 站点聚合 (5个可用站点)                     │
-│  lzzy / ffzy / bfzy / suoni / bdzy                   │
+│          CMS 站点聚合 (7 个站点)                      │
+│  lzzy / ffzy / bfzy / suoni / bdzy / xgzy / dytt     │
 │  MACCMS API: ac=videolist&wd/t/pg/out=json           │
 └──────────────────────┬───────────────────────────────┘
                        │ HTTP (ac=videolist)
@@ -105,7 +105,7 @@
 ```
 RanNuan TV/
 ├── DEVELOPMENT_DOC.md          # 本文档
-├── COLLECTION_RULES.md        # 五站采集规则文档（含索尼非标准映射）
+├── COLLECTION_RULES.md        # 资源站采集规则和分类编号
 ├── server/
 │   ├── server.js               # Express 主入口 (~1300行)
 │   ├── actorIndex.js           # 演员/导演倒排索引模块
@@ -222,7 +222,7 @@ Response: { "total": 520, "page": 1, "pageSize": 30, "totalPages": 18, "list": [
 | 模块 | 状态 | 说明 |
 |------|:--:|------|
 | monorepo 脚手架 | ✅ | pnpm workspace |
-| server API 网关 | ✅ | 5站点聚合，服务端缓存，分类IDS映射 |
+| server API 网关 | ✅ | 7 站点聚合，服务端缓存，分类 ID 映射 |
 | shared 共享层 | ✅ | API客户端 + 类型定义 + Zustand Store |
 | 首页 | ✅ | **豆瓣数据驱动**：Banner+5分类+热门推荐全部来自豆瓣API，秒开渲染；首页卡片解析后直跳详情，Banner 预解析后播放/详情直达 |
 | 搜索页 | ✅ | SSE流式搜索 + merged合并去重 + 源筛选 + 排序 |
@@ -630,11 +630,11 @@ setResults(prev => dedupClientSide([...prev, ...videos]));
 | **搜索列表需 detail 补全演员字段** | 部分资源站 `videolist/list` 不稳定返回 `vod_actor`，片名搜索结果应批量 `ac=detail&ids=` 补全后写入演员索引 |
 | **演员索引不能无限膨胀** | `actor_index.json` 已可能达到数百 MB，索引只保存搜索卡片字段，不保存 `vod_content`，每演员最多 200 条 |
 | **共享后端影响两端** | `server/server.js` 同时服务桌面端和 Android；改 `/api/search`、`/api/category`、`/api/multi-detail` 必须同时考虑两端调用契约 |
-| **分类冷启动不能等完整聚合** | 电影/电视剧要跨 5 站拉父类+多个子类 type_id，冷启动完整聚合可能 10s+；首屏应快速返回部分高质量结果，再后台补完整缓存 |
+| **分类冷启动不能等完整聚合** | 电影和电视剧需要跨站请求多个子类，首屏先返回已收到的结果，后台补全缓存 |
 | **父分类分页不完全可信** | 文档中父类 `t=1/t=2` 理论支持全类分页，但部分资源站返回 `pagecount`/数据不稳定；全部分类仍用父+子 type_id 聚合保证翻页 |
 | **移动端缓存必须有限** | Android 端只缓存最近分页/搜索/详情，不能缓存整分类；电影/电视剧可达 3~4w 条，整类内存缓存会导致 OOM 风险 |
 | **索尼编号不标准** | suoni 电视剧(14=欧美/17=港剧)、综艺(26↔27)、动漫(32→44)均与标准 MACCMS 不同，需单独映射 |
-| **短剧/体育有子类** | bfzy 短剧9子类(65-74)、索尼短剧8子类(54-73)；体育量子37-40/bfzy54-57/索尼49-52均有子类 |
+| **短剧和体育子类** | 暴风短剧使用 59–66、68，西瓜短剧使用 38–45，电影天堂短剧使用 36。西瓜足球和篮球分别使用 47 和 48 |
 | **标签有效性需验证** | 无对应 type_id 的标签应删除而非保留（如综艺真人秀/短剧都市），避免误导用户 |
 | **首页不要预匹配CMS** | 豆瓣20条×5站点CMS搜索=100次请求/分类，白屏5-10s；参考KVideo/MoonTVPlus只展示豆瓣元数据，点击才按需搜索 |
 | **iyuns API不可靠** | 第三方豆瓣聚合API（api.iyuns.com）频繁`Internal Error`，降级为豆瓣原生`j/subject_abstract`获取简介 |
@@ -677,7 +677,8 @@ setResults(prev => dedupClientSide([...prev, ...videos]));
 GET /api/douban/home（一次请求）
   → 并发 5 个豆瓣分类 + 内存缓存 10 分钟
     → hot: movie+热门×18, dianshiju: tv+热门×12
-    → dianying: movie+最新×12, zongyi: tv+综艺×12, dongman: movie+动画×12
+    → dianying: movie+最新×12
+    → zongyi: 最近热门电视剧「综艺」×12，dongman: 最近热门电视剧「动画」×12
   → hot 前 5 条并发拉 j/subject_abstract 获取简介
   → 返回纯元数据 (title/cover/rate/year/abstract)
     ↓
