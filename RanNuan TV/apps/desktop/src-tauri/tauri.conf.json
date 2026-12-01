@@ -1,6 +1,6 @@
 {
   "productName": "RanNuan TV",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "identifier": "com.ran-nuan.tv",
   "build": {
     "frontendDist": "../dist",
