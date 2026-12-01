@@ -1,0 +1,172 @@
+.card-preview {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.card-preview-overlay {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(253 186 116 / 54%);
+  animation: card-preview-in 250ms ease-out both;
+}
+
+.card-preview-overlay::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, rgb(9 9 11 / 95%), rgb(9 9 11 / 57%) 21%, transparent 48%);
+}
+
+.card-preview-overlay img,
+.card-preview-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.card-preview-ambient {
+  object-fit: cover;
+  transform: scale(1.15);
+  filter: blur(18px) brightness(0.55) saturate(1.2);
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.card-preview-overlay[data-playing="true"] .card-preview-ambient {
+  opacity: 1;
+}
+
+.card-preview-still {
+  object-fit: cover;
+  animation: card-preview-in 300ms ease-out both;
+}
+
+.card-preview-overlay[data-playing="true"] .card-preview-still {
+  visibility: hidden;
+}
+
+.card-preview-video {
+  object-fit: contain;
+  object-position: center 38%;
+  opacity: 0;
+  transition: opacity 280ms ease;
+}
+
+.card-preview-video[data-ready="true"] {
+  opacity: 1;
+}
+
+.card-preview-copy {
+  position: absolute;
+  z-index: 2;
+  inset: auto var(--card-preview-right, 0.65rem) var(--card-preview-bottom, 0.65rem) 0.65rem;
+  color: #fff;
+  font-size: 0.7rem;
+  line-height: 1.4;
+  text-shadow: 0 1px 5px #09090b;
+}
+
+.card-preview-meta {
+  overflow: hidden;
+  color: #fdba74;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.card-preview-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 0.15rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.card-preview-status {
+  position: absolute;
+  z-index: 2;
+  top: 16%;
+  left: 0.55rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.22rem 0.42rem;
+  border: 1px solid rgb(253 186 116 / 28%);
+  border-radius: 999px;
+  color: #ffedd5;
+  background: rgb(9 9 11 / 78%);
+  font-size: 0.64rem;
+  font-weight: 650;
+}
+
+.card-preview-progress {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  height: 2px;
+  background: #fdba74;
+  transform-origin: left center;
+  animation: card-preview-progress 14s linear both;
+}
+
+.card-preview-overlay[data-compact="true"] .card-preview-status {
+  inset: auto 0.3rem 0.35rem auto;
+  padding: 0.25rem;
+}
+
+.card-preview-overlay[data-compact="true"] .card-preview-status span {
+  display: none;
+}
+
+.card-preview-overlay[data-compact="true"] .card-preview-video {
+  object-position: center;
+}
+
+.media-poster-preview {
+  --card-preview-right: 2.8rem;
+}
+
+.home-card-preview .card-preview-overlay {
+  inset: 0 0 auto;
+  aspect-ratio: var(--home-card-cover-ratio);
+}
+
+.home-card-preview .card-preview-video {
+  object-position: center;
+}
+
+.home-card-preview .card-preview-status {
+  top: 0.55rem;
+}
+
+.home-card-preview .card-preview-overlay[data-playing="true"] {
+  background: #09090b;
+}
+
+.home-card-preview .card-preview-overlay[data-playing="true"]::after,
+.home-card-preview .card-preview-overlay[data-playing="true"] .card-preview-copy {
+  display: none;
+}
+
+@keyframes card-preview-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes card-preview-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-preview-overlay,
+  .card-preview-overlay > * {
+    animation: none;
+    transition: none;
+  }
+}

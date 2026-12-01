@@ -5,6 +5,7 @@ import { ArrowUpDown, ChevronDown, Clapperboard, Heart, Layers, Search, X } from
 import { detailLink } from '../utils/navigate';
 import { proxyImg } from '../utils/imageProxy';
 import { groupSearchResults, type SearchResult } from '../utils/searchResults';
+import HoverPreview, { mediaPreviewProps } from '../components/media/HoverPreview';
 import './search.css';
 
 type SortOrder = 'default' | 'name' | 'source';
@@ -55,10 +56,10 @@ function SearchResultCard({ result }: { result: SearchResult }) {
   return (
     <li className="search-result">
       <Link className="search-result-link" to={detailLink(item)} aria-label={`查看 ${item.vod_name}`}>
-        <div className="search-result-cover">
+        <HoverPreview {...mediaPreviewProps(item)} className="search-result-cover" compact>
           <SearchPoster key={JSON.stringify([item.site_key, item.vod_id, result.posters])} result={result} />
           {item.vod_remarks && <span className="search-result-remark" title={item.vod_remarks}>{item.vod_remarks}</span>}
-        </div>
+        </HoverPreview>
         <div className="search-result-copy">
           <h2 title={item.vod_name}>{item.vod_name}</h2>
           {meta && <p className="search-result-meta" title={meta}>{meta}</p>}

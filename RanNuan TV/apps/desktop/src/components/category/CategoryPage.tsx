@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useRef, useMemo, type ComponentType } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useNavigationType } from 'react-router-dom';
 import { getCategory } from 'shared';
 import type { MediaItem } from 'shared';
 import MediaGrid from '../media/MediaGrid';
 import Pagination from '../common/Pagination';
-import { Search, Filter, ArrowLeft, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
+import { Search, ArrowLeft, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
 import { detailLink } from '../../utils/navigate';
+import CategoryBanner from './CategoryBanner';
+import CategoryFilters, { type SortKey } from './CategoryFilters';
 
 export interface SubCategory {
   label: string;
@@ -23,11 +25,10 @@ export interface CategoryConfig {
   subCategories?: SubCategory[];
 }
 
-type SortKey = 'default' | 'name' | 'source' | 'year';
-
 // ===== 模块级缓存（key 含子分类标识） =====
 const globalPageCache = new Map<string, { list: MediaItem[]; total: number; serverFiltered?: boolean }>();
 const globalScrollPositions = new Map<string, number>();
+const globalFeaturedCache = new Map<string, MediaItem[]>();
 const globalCategoryState = new Map<string, {
   page: number;
   pageSize: number;
@@ -56,6 +57,9 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
   const hasValidCache = isValidCacheEntry(rawCache);
 
   const [list, setList] = useState<MediaItem[]>(hasValidCache ? rawCache!.list : []);
+  const [featuredItems, setFeaturedItems] = useState<MediaItem[]>(() =>
+    globalFeaturedCache.get(config.categoryId) || (hasValidCache && initialPage === 1 && !initialActiveSub ? rawCache!.list : []),
+  );
   const [total, setTotal] = useState(hasValidCache ? rawCache!.total : 0);
   const [page, setPage] = useState(initialPage);
   const [pageSize, setPageSize] = useState(initialPageSize);
@@ -74,11 +78,13 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
   const [renderTick, setRenderTick] = useState(0);
 
   const navigate = useNavigate();
+  const navigationType = useNavigationType();
   const abortRef = useRef<AbortController | null>(null);
   const refreshTimerRef = useRef<number | null>(null);
   const fetchGenRef = useRef(0);
   const activeSubRef = useRef<string | null>(initialActiveSub);
   const containerRef = useRef<HTMLDivElement>(null);
+  const catalogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     globalCategoryState.set(config.categoryId, {
@@ -93,23 +99,33 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
   }, [config.categoryId, page, pageSize, activeSub, sourceFilter, sortBy, hasNextPage, renderTick]);
 
   useEffect(() => {
-    return () => {
-      if (containerRef.current) globalScrollPositions.set(config.categoryId, window.scrollY);
-    };
-  }, [config.categoryId]);
-
-  useEffect(() => {
+    const scroller = containerRef.current?.closest('main');
+    if (!scroller) return;
     const saved = globalScrollPositions.get(config.categoryId);
-    if (saved && hasValidCache) {
-      requestAnimationFrame(() => window.scrollTo(0, saved));
-    }
-  }, [config.categoryId, hasValidCache]);
+    const frame = navigationType === 'POP' && saved !== undefined && hasValidCache
+      ? requestAnimationFrame(() => { scroller.scrollTop = saved; })
+      : undefined;
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      globalScrollPositions.set(config.categoryId, scroller.scrollTop);
+    };
+  }, [config.categoryId, hasValidCache, navigationType]);
 
   const fetchPage = useCallback(async (p: number, ps: number, sub?: string | null, options?: { keepCurrent?: boolean }) => {
-    const subType = sub ?? activeSubRef.current;
+    const subType = sub === undefined ? activeSubRef.current : sub;
     const ck = cacheKey(config.categoryId, subType, p, ps);
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = null;
+    }
+    abortRef.current?.abort();
+    const gen = ++fetchGenRef.current;
     const cached = globalPageCache.get(ck);
     if (isValidCacheEntry(cached)) {
+      if (p === 1 && !subType) {
+        globalFeaturedCache.set(config.categoryId, cached!.list);
+        setFeaturedItems(cached!.list);
+      }
       setList(cached!.list);
       setTotal(cached!.total);
       setServerFiltered(!!cached!.serverFiltered);
@@ -119,10 +135,8 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
       return;
     }
 
-    if (abortRef.current) abortRef.current.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-    const gen = ++fetchGenRef.current;
 
     if (!options?.keepCurrent) setList([]);
     setError(null);
@@ -134,6 +148,10 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
       if (gen !== fetchGenRef.current) return;
 
       if (data.list && data.list.length > 0) {
+        if (p === 1 && !subType) {
+          globalFeaturedCache.set(config.categoryId, data.list);
+          setFeaturedItems(data.list);
+        }
         if (data.complete !== false) {
           globalPageCache.set(ck, { list: data.list, total: data.total, serverFiltered: !!data.serverFiltered });
           if (globalPageCache.size > 50) {
@@ -156,13 +174,9 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
       setError(null);
 
       if (data.complete === false && p === 1 && !subType) {
-        if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
         refreshTimerRef.current = window.setTimeout(() => {
           fetchPage(p, ps, subType, { keepCurrent: true });
         }, 6500);
-      } else if (refreshTimerRef.current) {
-        window.clearTimeout(refreshTimerRef.current);
-        refreshTimerRef.current = null;
       }
     } catch (e: any) {
       if (e.name === 'AbortError' || gen !== fetchGenRef.current) return;
@@ -187,7 +201,8 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
     const target = Math.max(1, Math.min(p, maxClickablePage));
     setPage(target);
     fetchPage(target, pageSize);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+    catalogRef.current?.scrollIntoView({ block: 'start', behavior });
   }, [pageSize, fetchPage, maxClickablePage]);
   const handlePageSizeChange = useCallback((ps: number) => {
     setPageSize(ps); setPage(1);
@@ -279,8 +294,12 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
     return () => controller.abort();
   }, [page, total, pageSize, loading, config.categoryId, config.searchKeyword]);
 
-  const sourceNames = useMemo(() => {
-    const s = new Set<string>(); list.forEach(i => { if (i.site_name) s.add(i.site_name); }); return Array.from(s);
+  const sources = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { site_name } of list) {
+      if (site_name) counts.set(site_name, (counts.get(site_name) ?? 0) + 1);
+    }
+    return Array.from(counts, ([label, count]) => ({ label, count }));
   }, [list]);
 
   // 显示列表：服务端已过滤时，前端只做 source/sort 处理
@@ -308,59 +327,44 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
   }, [list, activeSub, config.subCategories, sourceFilter, sortBy, serverFiltered]);
 
   const title = config.title || config.label;
-  const displayTotal = total;
 
   return (
-    <div ref={containerRef} className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/')} className="p-2 -ml-2 rounded-lg text-zinc-500 hover:text-white hover:bg-zinc-800 transition-colors" title="返回首页"><ArrowLeft size={20} /></button>
-          <config.Icon size={28} className="text-brand-400" />
-          <div><h1 className="text-2xl font-bold text-white/90 tracking-tight">{title}</h1><p className="text-sm text-zinc-500 mt-0.5">{config.subtitle || `浏览全部${config.label}内容`}</p></div>
+    <div ref={containerRef} className="category-page pb-12">
+      <CategoryBanner categoryId={config.categoryId} label={config.label} subtitle={config.subtitle} items={featuredItems} loading={loading} />
+      <div ref={catalogRef} className="category-shelves space-y-6">
+      <header className="category-catalog-heading">
+        <button type="button" className="category-catalog-back" aria-label="返回首页" title="返回首页" onClick={() => navigate('/')}>
+          <ArrowLeft size={18} aria-hidden="true" />
+        </button>
+        <span className="category-catalog-icon" aria-hidden="true"><config.Icon size={21} /></span>
+        <div className="min-w-0">
+          <h2 className="text-xl font-bold text-white/90 tracking-tight">{title}</h2>
+          <p className="text-xs text-zinc-400 mt-0.5">{config.subtitle || `浏览全部${config.label}内容`}</p>
         </div>
         {!loading && total > 0 && (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-zinc-500">{activeSub ? `约 ${displayTotal} 条（${activeSub}）` : `约 ${displayTotal} 条`}</span>
-          </div>
+          <span className="category-catalog-total">约 {total.toLocaleString('zh-CN')} 条</span>
         )}
-      </div>
+      </header>
 
-      {/* ===== 标签栏（聚合统计） ===== */}
-      {config.subCategories && config.subCategories.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 -mt-2">
-          <button onClick={() => handleSubChange(null)}
-            className={`px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${activeSub === null ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20' : 'bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-white'}`}>
-            全部
-          </button>
-          {config.subCategories.map(sub => {
-            const active = activeSub === sub.label;
-            // 优先用服务端返回的计数，否则用客户端聚合
-            const count = subCounts?.[sub.label] ?? 0;
-            const showCount = count > 0;
-            return (
-              <button key={sub.label} onClick={() => handleSubChange(sub.label)}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-all duration-200 ${active ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20 scale-105' : 'bg-zinc-800/80 text-zinc-400 hover:bg-zinc-700 hover:text-white hover:scale-105'}`}>
-                {sub.label}
-                {showCount && (
-                  <span className="ml-1.5 text-[11px] opacity-60">{count}</span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {list.length > 0 && !loading && (
-        <div className="flex flex-wrap items-center gap-2 pb-1">
-          <Filter size={14} className="text-zinc-600 mr-1" />
-          <button onClick={() => setSourceFilter(null)} className={`px-3 py-1 rounded-lg text-xs transition-colors ${sourceFilter === null ? 'bg-brand-500 text-white shadow-sm' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'}`}>全部</button>
-          {sourceNames.map(name => { const c = list.filter(i => i.site_name === name).length; return <button key={name} onClick={() => setSourceFilter(name)} className={`px-3 py-1 rounded-lg text-xs transition-colors ${sourceFilter === name ? 'bg-brand-500 text-white shadow-sm' : 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700'}`}>{name} ({c})</button>; })}
-          <div className="flex-1" />
-          <select value={sortBy} onChange={e => setSortBy(e.target.value as SortKey)} className="bg-zinc-800 border border-zinc-700 rounded-lg text-xs text-zinc-400 px-3 py-1.5 focus:outline-none focus:border-zinc-600 cursor-pointer">
-            <option value="default">默认排序</option><option value="name">按名称排序</option><option value="year">按年份排序</option><option value="source">按来源排序</option>
-          </select>
-        </div>
-      )}
+      <CategoryFilters
+        categories={config.subCategories?.map(({ label }) => ({ label, count: subCounts?.[label] }))}
+        sources={sources}
+        category={activeSub}
+        source={sourceFilter}
+        sort={sortBy}
+        disabled={loading || list.length === 0}
+        onCategoryChange={value => { if (value !== activeSub) handleSubChange(value); }}
+        onSourceChange={setSourceFilter}
+        onSortChange={setSortBy}
+        onReset={() => {
+          if (activeSub !== null) {
+            handleSubChange(null);
+          } else {
+            setSourceFilter(null);
+            setSortBy('default');
+          }
+        }}
+      />
 
       {/* 加载中（首次加载 / 翻页均显示，优先级高于空状态） */}
       {loading && (
@@ -385,7 +389,8 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
 
       {/* 数据列表 */}
       {!loading && displayList.length > 0 && (
-        <MediaGrid items={displayList} onClick={item => navigate(detailLink(item))} />
+        <MediaGrid items={displayList} onClick={item => navigate(detailLink(item))}
+          posterOnly={config.categoryId === 'shortDrama' || config.categoryId === 'sports'} />
       )}
 
       {!loading && activeSub && displayList.length === 0 && list.length > 0 && !serverFiltered && (
@@ -455,6 +460,7 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
           <button onClick={() => { setError(null); fetchPage(1, pageSize); }} className="px-6 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-xl text-sm transition-colors">重新加载</button>
         </div>
       )}
+      </div>
     </div>
   );
 }

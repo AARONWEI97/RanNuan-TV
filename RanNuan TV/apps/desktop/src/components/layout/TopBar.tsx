@@ -27,6 +27,7 @@ export default function TopBar({ onNavigate }: Props) {
             type="text"
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
+            aria-label="搜索影片、剧集"
             placeholder="搜索影片、剧集..."
             className="w-full h-10 pl-10 pr-4 bg-zinc-800 border border-zinc-700 rounded-lg text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition-all"
           />

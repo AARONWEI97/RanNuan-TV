@@ -4,10 +4,12 @@ import { useFavoriteStore } from 'shared';
 import { Heart } from 'lucide-react';
 import { proxyImg } from '../../utils/imageProxy';
 import { itemSiteName } from '../../utils/navigate';
+import HoverPreview, { mediaPreviewProps } from './HoverPreview';
 
 interface Props {
   item: MediaItem;
   onClick: () => void;
+  posterOnly?: boolean;
 }
 
 const COLORS = [
@@ -19,7 +21,7 @@ const COLORS = [
   'from-yellow-500 to-amber-500',
 ];
 
-export default function MediaCard({ item, onClick }: Props) {
+export default function MediaCard({ item, onClick, posterOnly }: Props) {
   const [imgError, setImgError] = useState(false);
   const [lazyPic, setLazyPic] = useState(item.vod_pic || '');
   const { isFavorite, addToFavorites, removeFromFavorites } = useFavoriteStore();
@@ -60,7 +62,8 @@ export default function MediaCard({ item, onClick }: Props) {
       className="group cursor-pointer rounded-2xl overflow-hidden glass-card"
     >
       {/* 海报 */}
-      <div className="relative aspect-[2/3] bg-zinc-900/50 overflow-hidden">
+      <HoverPreview {...mediaPreviewProps(item)} cover={lazyPic} posterOnly={posterOnly}
+        className="media-poster-preview aspect-[2/3] bg-zinc-900/50">
         {showImg ? (
           <>
             {/* 模糊背景填充 —— 消除黑边 */}
@@ -103,18 +106,18 @@ export default function MediaCard({ item, onClick }: Props) {
 
         {/* 备注角标 */}
         {item.vod_remarks && (
-          <span className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-black/50 backdrop-blur-md text-white/90 text-[10px] rounded-md font-medium border border-white/10">
+          <span className="absolute z-[2] top-2.5 left-2.5 px-2 py-0.5 bg-black/50 backdrop-blur-md text-white/90 text-[10px] rounded-md font-medium border border-white/10">
             {item.vod_remarks}
           </span>
         )}
 
         {/* 多源角标 */}
         {item.sites && item.sites.length > 1 ? (
-          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-cyan-500/20 backdrop-blur-md text-cyan-300 text-[10px] rounded-md font-medium border border-cyan-500/20">
+          <span className="absolute z-[2] top-2.5 right-2.5 px-2 py-0.5 bg-cyan-500/20 backdrop-blur-md text-cyan-300 text-[10px] rounded-md font-medium border border-cyan-500/20">
             {item.sites.length}个源
           </span>
         ) : (
-          <span className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-zinc-700/40 backdrop-blur-md text-zinc-400 text-[10px] rounded-md font-medium border border-zinc-700/30">
+          <span className="absolute z-[2] top-2.5 right-2.5 px-2 py-0.5 bg-zinc-700/40 backdrop-blur-md text-zinc-400 text-[10px] rounded-md font-medium border border-zinc-700/30">
             {itemSiteName(item)}
           </span>
         )}
@@ -122,7 +125,7 @@ export default function MediaCard({ item, onClick }: Props) {
         {/* 收藏按钮 */}
         <button
           onClick={toggleFav}
-          className="absolute bottom-3 right-3 p-2 rounded-full bg-black/40 backdrop-blur-md hover:bg-black/60 opacity-0 group-hover:opacity-100 transition-all duration-300 border border-white/5"
+          className="absolute z-[2] bottom-3 right-3 p-2 rounded-full bg-black/40 backdrop-blur-md hover:bg-black/60 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all duration-300 border border-white/5"
           title={favorited ? '取消收藏' : '收藏'}
         >
           <Heart
@@ -131,7 +134,7 @@ export default function MediaCard({ item, onClick }: Props) {
           />
         </button>
 
-      </div>
+      </HoverPreview>
 
       {/* 标题区 */}
       <div className="p-3">

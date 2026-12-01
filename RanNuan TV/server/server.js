@@ -1076,6 +1076,112 @@ app.get('/api/douban/home', async (req, res) => {
     }
 });
 
+app.get('/api/douban/preview/:id', async (req, res) => {
+    const { id } = req.params;
+    if (!/^\d{1,12}$/.test(id)) return res.status(400).json({ error: 'Invalid subject ID' });
+    return res.json(await fetchDoubanPreview(id));
+});
+
+app.get('/api/douban/preview', async (req, res) => {
+    const title = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+    const year = typeof req.query.year === 'string' && /^\d{4}$/.test(req.query.year) ? req.query.year : '';
+    if (!title || title.length > 150) return res.status(400).json({ error: 'Invalid title' });
+
+    const identity = normalizeTitleIdentity(title);
+    const cacheKey = `preview-lookup|${identity}|${year}`;
+    let id = getFromCache(cacheKey);
+    if (id === null) {
+        try {
+            const { data } = await axios.get('https://movie.douban.com/j/subject_suggest', {
+                params: { q: title },
+                headers: DOUBAN_LIST_HEADERS,
+                timeout: 3500,
+            });
+            if (!Array.isArray(data)) return res.status(502).json({ error: 'Preview lookup unavailable' });
+            const matches = data.filter(item => item?.type === 'movie' && /^\d{1,12}$/.test(item.id)
+                && normalizeTitleIdentity(item.title) === identity && (!year || item.year === year));
+            const ids = [...new Set(matches.map(item => String(item.id)))];
+            id = ids.length === 1 ? ids[0] : '';
+            setToCache(cacheKey, id);
+        } catch {
+            return res.status(502).json({ error: 'Preview lookup unavailable' });
+        }
+    }
+
+    return res.json(id ? await fetchDoubanPreview(id) : null);
+});
+
+app.get('/api/douban/backdrop/:id', async (req, res) => {
+    const { id } = req.params;
+    if (!/^\d{1,12}$/.test(id)) return res.status(400).end();
+    try {
+        const backdrop = await fetchDoubanBackdrop(id);
+        res.set('Cache-Control', 'public, max-age=600');
+        if (!backdrop) return res.status(204).end();
+        return res.redirect(`/api/img?url=${encodeURIComponent(backdrop)}`);
+    } catch {
+        return res.status(204).end();
+    }
+});
+
+const DOUBAN_SUBJECT_API = 'https://m.douban.com/rexxar/api/v2/movie';
+const DOUBAN_SUBJECT_OPTIONS = { headers: DOUBAN_LIST_HEADERS, timeout: 5000 };
+const doubanBackdropRequests = new Map();
+
+async function fetchDoubanBackdrop(id) {
+    const cacheKey = `gallery-backdrop|${id}`;
+    const cached = getFromCache(cacheKey);
+    if (cached !== null) return cached;
+    if (doubanBackdropRequests.has(id)) return doubanBackdropRequests.get(id);
+
+    const pending = axios.get(`${DOUBAN_SUBJECT_API}/${id}/photos`, {
+        ...DOUBAN_SUBJECT_OPTIONS, params: { type: 'S', count: 6 },
+    }).then(({ data }) => {
+        const photos = data?.photos;
+        if (!Array.isArray(photos)) return '';
+        const landscape = photos.map(photo => photo?.image?.large).find(image =>
+            image?.height > 0 && image.width >= image.height * 1.5
+            && /^https:\/\/img\d+\.doubanio\.com\/view\/photo\//i.test(image.url));
+        const backdrop = landscape?.url || '';
+        setToCache(cacheKey, backdrop);
+        return backdrop;
+    }).finally(() => doubanBackdropRequests.delete(id));
+
+    doubanBackdropRequests.set(id, pending);
+    return pending;
+}
+
+async function fetchDoubanPreview(id) {
+    const cacheKey = `preview|${id}`;
+    const cached = getFromCache(cacheKey);
+    if (cached) return cached;
+
+    const [subject, gallery] = await Promise.allSettled([
+        axios.get(`${DOUBAN_SUBJECT_API}/${id}`, DOUBAN_SUBJECT_OPTIONS),
+        fetchDoubanBackdrop(id),
+    ]);
+
+    const movie = subject.status === 'fulfilled' ? subject.value.data : null;
+    const backdrop = gallery.status === 'fulfilled' ? gallery.value : '';
+    const trailers = Array.isArray(movie?.trailers) ? movie.trailers : [];
+    const trailer = trailers.find(video => video.type === 'A' && isDoubanTrailer(video.video_url))
+        || trailers.find(video => isDoubanTrailer(video.video_url));
+    const preview = {
+        backdrop: backdrop || trailer?.cover_url || '',
+        trailer: trailer?.video_url || '',
+        abstract: movie?.intro || '',
+        year: movie?.year || '',
+        genres: Array.isArray(movie?.genres) ? movie.genres : [],
+    };
+    if (movie && gallery.status === 'fulfilled') setToCache(cacheKey, preview);
+    return preview;
+}
+
+function isDoubanTrailer(url) {
+    return typeof url === 'string'
+        && /^https:\/\/vt\d+\.doubanio\.com\/[^?#]+\/view\/movie\/[^?#]+\.mp4(?:[?#]|$)/i.test(url);
+}
+
 // === 搜索接口（ac=videolist 返回完整字段含 vod_actor/vod_pic，跨站点合并去重） ===
 app.get('/api/search', async (req, res) => {
     const wd = normalizeSearchKeyword(req.query.wd);
@@ -1963,7 +2069,7 @@ app.get('/api/proxy', async (req, res) => {
                 signal: controller.signal,
                 headers: {
                     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-                    Referer: targetUrl.origin,
+                    Referer: isDoubanTrailer(targetUrl.href) ? DOUBAN_LIST_HEADERS.Referer : targetUrl.origin,
                     'Accept-Encoding': 'identity',
                     ...(req.headers.range ? { Range: req.headers.range } : {}),
                 },

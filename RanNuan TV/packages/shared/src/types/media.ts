@@ -18,6 +18,7 @@ export interface MediaItem {
   vod_actor?: string;
   vod_director?: string;
   vod_content?: string;
+  vod_douban_id?: string | number;
   vod_play_url?: string;
   // 聚合字段
   site_key: string;
@@ -39,6 +40,7 @@ export interface MediaDetail {
   vod_lang?: string;
   type_name?: string;
   vod_remarks?: string;
+  vod_douban_id?: string | number;
   /** 播放来源名，$$$分隔 */
   vod_play_from?: string;
   /** 播放地址: 集名$URL#集名$URL$$$源2集名$URL */

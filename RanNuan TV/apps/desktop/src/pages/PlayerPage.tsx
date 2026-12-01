@@ -7,6 +7,7 @@ import { AlertTriangle, RefreshCw, Calendar, Globe, Play, ChevronRight, ChevronL
 import { defaultPlaybackSourceIndex, detailLink, siteChineseName } from '../utils/navigate';
 import { proxyImg } from '../utils/imageProxy';
 import { stripHtml } from '../utils/text';
+import HoverPreview, { mediaPreviewProps } from '../components/media/HoverPreview';
 
 function normalizeSubType(tn: string): string { return tn.replace(/[片剧]$/, ''); }
 
@@ -214,7 +215,12 @@ export default function PlayerPage() {
 
   const historyItem = useMemo<MediaItem | null>(() => {
     if (!detail) return null;
-    return { vod_id: detail.vod_id, vod_name: detail.vod_name, vod_pic: detail.vod_pic, type_name: detail.type_name, vod_remarks: detail.vod_remarks, site_key: siteKey || '', site_name: '', latency: 0 } as MediaItem;
+    return {
+      vod_id: detail.vod_id, vod_name: detail.vod_name, vod_pic: detail.vod_pic,
+      type_name: detail.type_name, vod_remarks: detail.vod_remarks,
+      vod_douban_id: detail.vod_douban_id, vod_year: detail.vod_year,
+      site_key: siteKey || '', site_name: '', latency: 0,
+    };
   }, [detail, siteKey]);
 
   const historyRecordedRef = useRef(false);
@@ -491,7 +497,7 @@ export default function PlayerPage() {
                     <button key={v.vod_id + i} onClick={() => navigate(detailLink(v))}
                       className="group rounded-xl overflow-hidden bg-white/[0.02] hover:bg-white/[0.06] backdrop-blur-md border border-white/[0.03] hover:border-white/[0.08] transition-all duration-300 hover:shadow-lg hover:shadow-white/5 active:scale-[0.98] text-left">
                       {/* 海报 */}
-                      <div className="aspect-[2/3] relative overflow-hidden">
+                      <HoverPreview {...mediaPreviewProps(v)} className="aspect-[2/3]" compact>
                         {v.vod_pic ? (
                           <img src={proxyImg(v.vod_pic)} alt={v.vod_name}
                             className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
@@ -501,12 +507,12 @@ export default function PlayerPage() {
                         )}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
                         {v.vod_remarks && (
-                          <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 bg-black/70 backdrop-blur-md text-white/80 text-[10px] rounded-md">{v.vod_remarks}</span>
+                          <span className="absolute z-[2] top-1.5 left-1.5 px-1.5 py-0.5 bg-black/70 backdrop-blur-md text-white/80 text-[10px] rounded-md">{v.vod_remarks}</span>
                         )}
                         <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
                           <Play size={18} className="text-white opacity-0 group-hover:opacity-100 transition-opacity" fill="white" />
                         </div>
-                      </div>
+                      </HoverPreview>
                       {/* 标题 */}
                       <div className="p-2">
                         <p className="text-zinc-300 text-xs leading-snug line-clamp-2 group-hover:text-white transition-colors">{v.vod_name}</p>

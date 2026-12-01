@@ -5,6 +5,7 @@ import { Clock, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { playerLink, itemSiteName } from '../utils/navigate';
 import { proxyImg } from '../utils/imageProxy';
+import HoverPreview, { mediaPreviewProps } from '../components/media/HoverPreview';
 
 /** 格式化秒数为 mm:ss 或 h:mm:ss */
 function formatTime(seconds: number): string {
@@ -97,7 +98,7 @@ export default function HistoryPage() {
                 className="group cursor-pointer rounded-2xl overflow-hidden glass-card transition-transform hover:scale-[1.02]"
               >
                 {/* 海报 */}
-                <div className="relative aspect-[2/3] bg-zinc-900/50 overflow-hidden">
+                <HoverPreview {...mediaPreviewProps(entry.item)} className="aspect-[2/3] bg-zinc-900/50">
                   {entry.item.vod_pic ? (
                     <>
                       <img
@@ -122,20 +123,20 @@ export default function HistoryPage() {
                   )}
 
                   {/* 站点角标 */}
-                  <span className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-zinc-700/40 backdrop-blur-md text-zinc-400 text-[10px] rounded-md font-medium border border-zinc-700/30">
+                  <span className="absolute z-[2] top-2.5 right-2.5 px-2 py-0.5 bg-zinc-700/40 backdrop-blur-md text-zinc-400 text-[10px] rounded-md font-medium border border-zinc-700/30">
                     {itemSiteName(entry.item)}
                   </span>
 
                   {/* 播放进度条 */}
                   {hasWatched && (
-                    <div className="absolute bottom-0 inset-x-0 h-1 bg-zinc-800">
+                    <div className="absolute z-[2] bottom-0 inset-x-0 h-1 bg-zinc-800">
                       <div
                         className="h-full bg-brand-500 transition-all"
                         style={{ width: `${Math.min(progress, 100)}%` }}
                       />
                     </div>
                   )}
-                </div>
+                </HoverPreview>
 
                 {/* 标题 + 进度信息 */}
                 <div className="p-3">

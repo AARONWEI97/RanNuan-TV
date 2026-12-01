@@ -241,6 +241,40 @@ export async function getDoubanHome(signal?: AbortSignal): Promise<DoubanHomeDat
   return res.json();
 }
 
+export interface DoubanPreview {
+  backdrop: string;
+  trailer: string;
+  abstract: string;
+  year: string;
+  genres: string[];
+}
+
+export function getDoubanBackdropUrl(id: string): string {
+  return `${API_BASE}/api/douban/backdrop/${encodeURIComponent(id)}`;
+}
+
+export async function getDoubanPreview(id: string, signal?: AbortSignal): Promise<DoubanPreview> {
+  const res = await fetch(`${API_BASE}/api/douban/preview/${encodeURIComponent(id)}`, { signal });
+  if (!res.ok) throw new Error(`API Error: ${res.status}`);
+  return proxyDoubanTrailer(await res.json());
+}
+
+export async function findDoubanPreview(title: string, year?: string, signal?: AbortSignal): Promise<DoubanPreview | null> {
+  const query = new URLSearchParams({ title });
+  if (year) query.set('year', year);
+  const res = await fetch(`${API_BASE}/api/douban/preview?${query}`, { signal });
+  if (!res.ok) throw new Error(`API Error: ${res.status}`);
+  const preview: DoubanPreview | null = await res.json();
+  return preview ? proxyDoubanTrailer(preview) : null;
+}
+
+function proxyDoubanTrailer(preview: DoubanPreview): DoubanPreview {
+  return {
+    ...preview,
+    trailer: preview.trailer ? `${API_BASE}/api/proxy?url=${encodeURIComponent(preview.trailer)}` : '',
+  };
+}
+
 /** 单站点测速 */
 export async function checkSite(key: string): Promise<number> {
   const data = await request<CheckResponse>(

@@ -33,7 +33,7 @@ export default function Sidebar({ onNavigate }: Props) {
   };
 
   return (
-    <aside className="w-60 bg-zinc-950/85 backdrop-blur-2xl border-r border-white/[0.04] flex flex-col shrink-0 relative overflow-hidden">
+    <aside className="app-sidebar w-60 bg-zinc-950/85 backdrop-blur-2xl border-r border-white/[0.04] flex flex-col shrink-0 relative overflow-hidden">
 
       {/* ====== 流体背景装饰 ====== */}
       <div className="absolute inset-0 pointer-events-none">
@@ -44,8 +44,9 @@ export default function Sidebar({ onNavigate }: Props) {
       </div>
 
       {/* ====== Logo ====== */}
-      <div
-        className="relative h-16 flex items-center gap-3 px-5 cursor-pointer group border-b border-white/[0.04] overflow-hidden"
+      <button
+        type="button"
+        className="sidebar-logo relative h-16 shrink-0 flex items-center gap-3 px-5 group border-b border-white/[0.04] overflow-hidden"
         onClick={() => onNavigate('/')}
       >
         {/* Logo 背景光晕 */}
@@ -60,10 +61,10 @@ export default function Sidebar({ onNavigate }: Props) {
           />
         </div>
         {/* Logo 文字 */}
-        <span className="relative text-lg font-bold tracking-wide text-white/80 group-hover:text-white transition-colors duration-300">
+        <span className="sidebar-brand relative text-lg font-bold tracking-wide text-white/80 group-hover:text-white transition-colors duration-300">
           RanNuan <span className="text-gradient-cyan">TV</span>
         </span>
-      </div>
+      </button>
 
       {/* ====== 导航 ====== */}
       <nav className="relative flex-1 px-3 py-3 space-y-0.5 overflow-y-auto custom-scrollbar">
@@ -73,7 +74,10 @@ export default function Sidebar({ onNavigate }: Props) {
             <div key={path} className="relative">
               {divider && <div className="my-2.5 mx-3 border-t border-white/[0.05]" />}
               <button
+                type="button"
                 onClick={() => onNavigate(path)}
+                aria-label={label}
+                aria-current={active ? 'page' : undefined}
                 className={`group relative w-full flex items-center gap-3.5 px-3 py-3 rounded-2xl transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] text-[15px]
                   ${active ? 'text-white font-semibold' : 'text-zinc-500 hover:text-zinc-200'}
                 `}
@@ -102,11 +106,11 @@ export default function Sidebar({ onNavigate }: Props) {
                 </span>
 
                 {/* 标签 */}
-                <span className="relative z-10 tracking-[0.02em]">{label}</span>
+                <span className="sidebar-label relative z-10 tracking-[0.02em]">{label}</span>
 
                 {/* 活跃脉冲圆点 */}
                 {active && (
-                  <span className="relative z-10 ml-auto flex items-center">
+                  <span className="sidebar-active-dot relative z-10 ml-auto flex items-center">
                     <span className="w-1.5 h-1.5 rounded-full bg-brand-400 shadow-[0_0_8px] shadow-brand-500/60" />
                     <span className="absolute w-2 h-2 rounded-full bg-brand-400/60 animate-ping" />
                   </span>
@@ -118,7 +122,7 @@ export default function Sidebar({ onNavigate }: Props) {
       </nav>
 
       {/* ====== Footer ====== */}
-      <div className="relative px-4 py-3 border-t border-white/[0.04]">
+      <div className="sidebar-footer relative px-4 py-3 border-t border-white/[0.04]">
         <div className="absolute inset-0 bg-gradient-to-t from-brand-500/[0.02] to-transparent pointer-events-none" />
         <div className="relative flex items-center gap-2.5 text-[11px] text-zinc-600">
           <span className="flex items-center gap-1.5">

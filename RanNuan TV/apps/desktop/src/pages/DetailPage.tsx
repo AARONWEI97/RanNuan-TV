@@ -3,7 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { getDetail, getMultiDetail, parsePlaySources, useFavoriteStore } from 'shared';
 import type { MediaDetail, MultiDetailItem, MediaItem } from 'shared';
 import { Clock, Users, Calendar, Globe, Heart, Search, ArrowLeft, Server } from 'lucide-react';
-import { defaultPlaybackSourceIndex, siteChineseName } from '../utils/navigate';
+import { defaultPlaybackSourceIndex, playerLink, siteChineseName } from '../utils/navigate';
 import { stripHtml } from '../utils/text';
 
 function proxyImg(rawUrl: string): string {
@@ -17,6 +17,7 @@ export default function DetailPage() {
   const { siteKey, id, name } = useParams<{ siteKey?: string; id?: string; name?: string }>();
   const [searchParams] = useSearchParams();
   const detailKeys = searchParams.get('keys') || undefined;
+  const playOnLoad = searchParams.get('play') === '1';
   const navigate = useNavigate();
   const { isFavorite, addToFavorites, removeFromFavorites } = useFavoriteStore();
 
@@ -45,18 +46,34 @@ export default function DetailPage() {
     setEpisodeRange(0);
 
     if (isMultiMode && name) {
-      getMultiDetail(decodeURIComponent(name), detailKeys)
-        .then(data => { if (!cancelled) setMultiDetails(data); })
+      getMultiDetail(name, detailKeys)
+        .then(data => {
+          if (cancelled) return;
+          if (playOnLoad) {
+            const title = name.normalize('NFKC').trim().toLowerCase();
+            for (const item of data) {
+              if (item.vod_name.normalize('NFKC').trim().toLowerCase() !== title) continue;
+              const sources = parsePlaySources(item.vod_play_from || '', item.vod_play_url || '', item.site_key);
+              if (!sources.length) continue;
+              const sourceIndex = defaultPlaybackSourceIndex(item.site_key, sources);
+              navigate(playerLink(item, sourceIndex), { replace: true });
+              return;
+            }
+          }
+          setMultiDetails(data);
+        })
+        .catch(() => {})
         .finally(() => { if (!cancelled) setLoading(false); });
     } else if (siteKey && id) {
       getDetail(siteKey, id)
         .then(data => { if (!cancelled) setDetail(data); })
+        .catch(() => {})
         .finally(() => { if (!cancelled) setLoading(false); });
     } else {
       setLoading(false);
     }
     return () => { cancelled = true; };
-  }, [siteKey, id, name, isMultiMode, detailKeys]);
+  }, [siteKey, id, name, isMultiMode, detailKeys, navigate, playOnLoad]);
 
   // ---- 当前显示的详情 ----
   const currentDetail: MediaDetail | null = isMultiMode
@@ -77,6 +94,8 @@ export default function DetailPage() {
       vod_pic: currentDetail.vod_pic,
       type_name: currentDetail.type_name,
       vod_remarks: currentDetail.vod_remarks,
+      vod_douban_id: currentDetail.vod_douban_id,
+      vod_year: currentDetail.vod_year,
       site_key: realSiteKey || '',
       site_name: multiDetails[activeSiteIdx]?.site_name || '',
       latency: 0,
