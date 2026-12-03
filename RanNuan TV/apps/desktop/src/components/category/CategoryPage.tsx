@@ -389,7 +389,7 @@ export default function CategoryPage({ config }: { config: CategoryConfig }) {
 
       {/* 数据列表 */}
       {!loading && displayList.length > 0 && (
-        <MediaGrid items={displayList} onClick={item => navigate(detailLink(item))}
+        <MediaGrid items={displayList} onClick={item => navigate(detailLink(item))} landscape
           posterOnly={config.categoryId === 'shortDrama' || config.categoryId === 'sports'} />
       )}
 
