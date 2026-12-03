@@ -972,19 +972,19 @@ async function fetchDoubanRaw(type, tag, limit = 20) {
     return subjects;
 }
 
-async function fetchDoubanRecentTv(category, type, limit) {
-    const cacheKey = `recent-tv|${category}|${type}|${limit}`;
+async function fetchDoubanRecentHot(section, params, count) {
+    const cacheKey = `recent-hot|${section}|${JSON.stringify(params)}`;
     const cached = getFromCache(cacheKey);
-    if (cached) return cached;
+    if (cached) return cached.slice(0, count);
 
-    const { data } = await axios.get('https://m.douban.com/rexxar/api/v2/subject/recent_hot/tv', {
-        params: { category, type, start: 0, limit },
+    const { data } = await axios.get(`https://m.douban.com/rexxar/api/v2/subject/recent_hot/${section}`, {
+        params,
         headers: DOUBAN_LIST_HEADERS,
         timeout: 8000,
     });
-    if (!Array.isArray(data?.items)) throw new Error(`Invalid Douban TV list: ${type}`);
+    if (!Array.isArray(data?.items)) throw new Error(`Invalid Douban recent-hot list: ${section}`);
 
-    const subjects = data.items.slice(0, limit).map(item => ({
+    const subjects = data.items.map(item => ({
         id: String(item.id),
         title: item.title,
         cover: item.pic?.large || item.pic?.normal || '',
@@ -993,7 +993,7 @@ async function fetchDoubanRecentTv(category, type, limit) {
         year: /^\s*(\d{4})(?:\s*\/|\s*$)/.exec(item.card_subtitle || '')?.[1] || '',
     }));
     if (subjects.length) setToCache(cacheKey, subjects);
-    return subjects;
+    return subjects.slice(0, count);
 }
 
 // === 单分类豆瓣推荐（元数据） ===
@@ -1010,7 +1010,7 @@ app.get('/api/douban/recommend', async (req, res) => {
 });
 
 // === 豆瓣影片简介获取（原生 j/subject_abstract） ===
-async function fetchDoubanSubject(subjectId) {
+async function fetchDoubanIntroduction(subjectId) {
     const cacheKey = `subject|${subjectId}`;
     const cached = getFromCache(cacheKey);
     if (cached !== null) { console.log(`[Subject Cache] 命中: ${subjectId}`); return cached; }
@@ -1024,17 +1024,12 @@ async function fetchDoubanSubject(subjectId) {
             },
             timeout: 6000,
         });
-        const s = (resp.data && resp.data.subject) || {};
-        const subject = {
-            introduction: s.intro || '',
-            rating: (s.rating && s.rating.value) ? String(s.rating.value) : '',
-        };
-        console.log(`[Subject] 成功: intro=${!!subject.introduction} rating=${subject.rating}`);
-        setToCache(cacheKey, subject);
-        return subject;
+        const introduction = resp.data?.subject?.intro || '';
+        setToCache(cacheKey, introduction);
+        return introduction;
     } catch (e) {
         console.log(`[Subject] 失败: ${e.message}`);
-        return null;
+        return '';
     }
 }
 
@@ -1042,11 +1037,11 @@ async function fetchDoubanSubject(subjectId) {
 app.get('/api/douban/home', async (req, res) => {
     try {
         const lists = {
-            hot: fetchDoubanRaw('movie', '热门', 18),
-            dianshiju: fetchDoubanRaw('tv', '热门', 12),
-            dianying: fetchDoubanRaw('movie', '最新', 12),
-            zongyi: fetchDoubanRecentTv('show', 'show', 12),
-            dongman: fetchDoubanRecentTv('tv', 'tv_animation', 12),
+            hot: fetchDoubanRecentHot('movie', { limit: 50 }, 18),
+            dianshiju: fetchDoubanRecentHot('tv', { limit: 50, include_short_drama: true }, 12),
+            dianying: fetchDoubanRecentHot('movie', { limit: 50, category: '最新' }, 12),
+            zongyi: fetchDoubanRecentHot('tv', { category: 'show', type: 'show', start: 0, limit: 12 }, 12),
+            dongman: fetchDoubanRecentHot('tv', { category: 'tv', type: 'tv_animation', start: 0, limit: 12 }, 12),
         };
         const results = Object.fromEntries(await Promise.all(Object.entries(lists).map(async ([key, request]) => {
             try {
@@ -1058,16 +1053,10 @@ app.get('/api/douban/home', async (req, res) => {
         })));
 
         // 为 hot 前5条并行拉简介
-        const hotItems = results.hot || [];
-        const subjects = await Promise.all(
-            hotItems.slice(0, 5).map(s => fetchDoubanSubject(s.id).catch(() => null))
-        );
-        hotItems.slice(0, 5).forEach((s, i) => {
-            const sub = subjects[i];
-            if (sub) {
-                if (sub.introduction) s.abstract = sub.introduction;
-                if (sub.rating) s.rate = sub.rating;
-            }
+        const introductions = await Promise.all(results.hot.slice(0, 5).map(item => fetchDoubanIntroduction(item.id)));
+        results.hot = results.hot.map((item, index) => {
+            const abstract = introductions[index];
+            return abstract ? { ...item, abstract } : item;
         });
         res.json(results);
     } catch (e) {
