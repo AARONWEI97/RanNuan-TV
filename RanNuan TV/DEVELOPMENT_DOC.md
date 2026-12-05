@@ -122,7 +122,7 @@ RanNuan TV/
 │           │   ├── media.ts    # MediaItem(SiteInfo+sites) / MediaDetail
 │           │   └── index.ts
 │           └── store/
-│               └── index.ts    # usePlayerStore / useSearchStore / useFavoriteStore
+│               └── index.ts    # 播放器、搜索、收藏、观看历史状态
 └── apps/
     └── desktop/
         ├── src/
@@ -138,6 +138,7 @@ RanNuan TV/
         │   │   ├── DetailPage.tsx     # 双模式：单站 / 多源站选择器
         │   │   ├── PlayerPage.tsx     # 播放页（代理+直连回退）
         │   │   ├── FavoritesPage.tsx  # 收藏页
+        │   │   ├── HistoryPage.tsx    # 观看历史：日期分组、单条/按日/全部删除
         │   │   ├── MoviePage.tsx      # 电影分类 ↓
         │   │   ├── TVPage.tsx         # 电视剧
         │   │   ├── VarietyPage.tsx    # 综艺
@@ -158,7 +159,8 @@ RanNuan TV/
         │       ├── common/
         │       │   └── Pagination.tsx    # 通用分页组件
         │       └── player/
-        │           ├── VideoPlayer.tsx   # 播放器(currentSourceIndex)
+        │           ├── VideoPlayer.tsx   # 桌面播放器、播放控制与音量交互
+        │           ├── video-player.css  # 圆角图标、响应式控制栏、音量星点
         │           └── hlsPlayer.ts      # 多格式: HLS/FLV/TS/Native
         └── src-tauri/          # Tauri层 ⏳
 ```
@@ -233,11 +235,12 @@ Response: { "total": 520, "page": 1, "pageSize": 30, "totalPages": 18, "list": [
 | **分类冷启动快速首屏** | ✅ | 无完整缓存时先拉各站主分类/高优先级 type_id，返回 `complete:false` 临时首屏，后台继续刷新完整聚合缓存 |
 | **详情页(多源模式)** | ✅ | 站点选择器 + 播放源标签(中文) + 剧集列表 + keys直拉详情 |
 | 收藏功能 | ✅ | Zustand持久化 + 收藏页面 |
+| **桌面观看历史管理** | ✅ | 按本地日期分组；单条删除、删除当天、清空全部，确认后更新本地记录 |
 | **播放器多格式支持** | ✅ | HLS(m3u8) + FLV(flv.js动态加载) + TS(Blob M3U8包装) + Native(mp4/webm) |
 | **分享页URL解析** | ✅ | 后端代理检测HTML → extractVideoUrlFromSharePage() → 4种模式提取 |
 | **搜索/列表合并去重** | ✅ | crossSiteImagePicks附加sites字段，SSE末尾发merged事件 |
 | **站点名中文化** | ✅ | siteChineseName/itemSiteName映射 + parsePlaySources三层层级匹配 |
-| **播放器页重设计** | ✅ | 液态玻璃可折叠抽屉：左播放器 + 右信息/选集/推荐单页垂直布局，sticky吸顶播放器 |
+| **桌面播放页布局** | ✅ | 固定播放视口，保留顶部搜索栏；右侧信息、选集、推荐独立滚动，无整页滚动条 |
 | **演员搜索（倒排索引）** | ✅ | actorIndex.js 演员/导演倒排索引 + SSE三路搜索 + 兜底扫描 + 持久化 |
 | **渐进式分页** | ✅ | 不显示虚拟尾页，只显示已加载页码 + hasNextPage控制 |
 | **子分类服务端过滤** | ✅ | SUB_TYPE_MAP 按 type_id 精准过滤，total/分页正确，回退客户端 typeMatch |
@@ -249,7 +252,7 @@ Response: { "total": 520, "page": 1, "pageSize": 30, "totalPages": 18, "list": [
 | **分页组件精简** | ✅ | 移除"每页N条"选择器（未接入后端） |
 | **Tauri 桌面包** | ✅ | 自定义标题栏 + 系统托盘 + 后端 sidecar 自动启动 + 关闭隐藏托盘 |
 | **启动动画** | ✅ | 影院风格 SplashScreen：放映机锥形光束 + Logo动画 + 漂浮元素 + Web Audio音效 + 观众席剪影；已在 App 入口重新挂载 |
-| **播放器优化** | ✅ | 全屏去掉返回按钮、音量条显示百分比数值 |
+| **桌面播放控制栏** | ✅ | 圆角粗线图标、全屏隐藏返回按钮、橙黑音量条与跟随滑块的百分比浮标 |
 | 页面keep-alive | ✅ | 模块级globalPageCache + 滚动位置恢复 |
 | 图片懒加载 | ✅ | /api/thumbnail三方案 |
 | 服务端视频代理 | ✅ | M3U8重写 + TS/MP4流代理 + 分享页解析 |
@@ -388,12 +391,16 @@ Android 详情首屏采用渐进式链路：
 ```
 
 **核心特性**：
-- **Layout 集成**：/player 路由在 Layout 内，保留侧边栏 + 顶部搜索栏
+- **Layout 集成**：`/player/:siteKey/:id` 仍保留侧边导航、标题栏和顶部搜索栏。仅播放路由的 `<main>` 使用 `flex-1 min-h-0 overflow-clip` 且不加页面内边距，`PlayerPage` 用 `h-full` 填满剩余空间，不再通过 `100vh` 减固定值估算高度。
 - **液态玻璃抽屉**：`backdrop-blur-3xl bg-zinc-950/80` + `border-white/[0.06]` + `shadow-2xl`
-- **收起/展开**：统一位置（侧栏左边缘），收起时 hover 浮现，展开时常显半透明
-- **单页垂直布局**：信息→选集→推荐，无 Tab 分离，自然滚动
+- **收起/展开**：开关位于右侧面板的左边缘。面板展开时，悬停或键盘聚焦显示收起键；面板关闭时，展开键常显。
+- **固定播放视口**：播放器填满标题栏和搜索栏下方的可用高度，整页不滚动；右侧信息、选集、推荐可独立滚动，不显示滚动条。
 - **双击全屏**：YouTube 风格交互，单击播放暂停，双击进入/退出全屏
-- **悬浮返回按钮**：左上角跟随控制条，4 秒未动鼠标自动隐藏
+- **悬浮返回按钮**：窗口播放时固定在播放器左上角，不随底部控制栏隐藏。
+- **圆角粗线视频控制图标**：统一圆头和圆接角；播放用圆角实心三角，暂停用两条实心圆角竖条，10 秒跳转用环形箭头，全屏用对角双箭头。
+- **控制栏自适应**：`video-player.css` 按播放器容器宽度而非窗口宽度切换布局。播放器宽度不超过 650 CSS px 时，播放和音量在第一行，播放时间和右侧操作在第二行，展开侧栏也不会挤出按钮。
+- **音量滑杆**：喇叭按钮右侧保留原生 `input[type="range"]`，百分比不占控制栏宽度。悬停喇叭、拖动滑杆或用键盘聚焦调节时，在白色滑块正上方显示；鼠标离开喇叭或结束拖动后保留 1.5 秒。
+- **音量星点动画**：轨道使用品牌橙渐变和近黑底色。未静音且音量为 100% 时，填充区的星点错峰跳动和闪烁；其他音量档位保持静止。控制栏隐藏时暂停动画，系统启用「减少动态效果」时不播放动画。
 - **断点静默续播**：历史记录点击直通播放器，自动 seek 到上次位置
 - **选集条件显示**：仅多集剧集或多源时显示选集区块
 - **相关推荐**：分类 API + 演员兜底，2列横向网格 + loading/空态/重试
@@ -600,6 +607,14 @@ setResults(prev => dedupClientSide([...prev, ...videos]));
 
 服务端 `crossSiteImagePicks` 的归一化也已增强（去括号+年份+季数）。
 
+### 8.6 桌面播放与观看历史回归检查
+
+在 `RanNuan TV/apps/desktop` 下执行 `npm run build` 检查 TypeScript 和前端产物。按 8.1 启动桌面应用或 Web 开发环境后，用测试记录检查：
+
+1. **播放布局**：分别在 `1280×800`、`900×600` 窗口打开多集影片。滚动右侧选集，确认视频区和返回键不移动、整页不滚动，收起右侧面板或进出全屏后控制栏仍可用。
+2. **音量交互**：悬停喇叭并将滑块拖到 0%、中间值和 100%。确认浮标始终对齐白色滑块，移开鼠标后约 1.5 秒隐藏，播放时间和全屏键不移位。检查满音量星点跳动，降到 95% 或启用系统「减少动态效果」后保持静止。
+3. **历史删除**：准备至少两天的记录，其中一天至少两条。分别取消和确认单条删除，确认不会跳转到播放器；再删除一天，确认其他日期记录及续播进度不变。刷新检查删除结果已保存，最后用「清空全部」验证空状态。
+
 ---
 
 ## 九、参考项目
@@ -652,12 +667,12 @@ setResults(prev => dedupClientSide([...prev, ...videos]));
 
 ### 7.7 观看历史 + 收藏架构
 
-**历史记录**（`useHistoryStore`）：
-- 持久化到 `rannuan-history` (localStorage, max 100)
-- `HistoryEntry: { item, watchedAt, playPosition, duration }`
-- 播放时 `addToHistory`，播放中 `updatePlayPosition` 周期性更新位置
-- HistoryPage 点击直通播放器（`playerLink`），不中转详情页
-- 历史页显示播放进度条 + 时间
+**桌面端历史记录**（`useHistoryStore`，页面为 `/history`）：
+- 保存在本机 `localStorage` 的 `rannuan-history`，最多 100 条，以 `site_key + vod_id` 区分影片。不同来源的同 ID 影片是独立记录。
+- `HistoryEntry` 保存影片、最近一次打开播放的 ISO 8601 时间 `watchedAt`、播放进度、时长、线路索引、集数索引和可选的集名。打开播放时 `addToHistory` 将该记录移至顶部，播放中 `updatePlayPosition` 更新进度。
+- `HistoryPage` 与 `clearHistoryDay` 共用 `getHistoryDay(watchedAt)`，按客户端本地日历分组，而不是截取 UTC 日期。无效日期归入「日期未知」。分组在读取时计算，旧数据不需要迁移。
+- 卡片右上角垃圾桶调用 `removeFromHistory(item)` 删除单条；「删除当天」调用 `clearHistoryDay(day)`；顶部「清空全部」调用 `clearHistory()`。三种删除都要确认，不影响未选记录及其续播进度。卡片删除按钮与播放链接分离，不会触发播放。
+- 卡片显示已看时间和进度。点击播放链接通过 `playerLink` 直达上次线路和剧集，不经过详情页。
 
 **收藏**（`useFavoriteStore`）：
 - 持久化到 `rannuan-favorites`，复合键 `site_key + vod_id`

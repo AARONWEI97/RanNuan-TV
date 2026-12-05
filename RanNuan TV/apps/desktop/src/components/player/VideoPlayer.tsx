@@ -1,12 +1,13 @@
-import { useState, useRef, useCallback, useEffect, type ReactNode, type RefObject } from 'react';
+import { useState, useRef, useCallback, useEffect, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import {
-  Play, Pause, Volume2, VolumeX, Maximize, Minimize,
-  ArrowLeft, Gauge, PictureInPicture2, SkipForward, SkipBack,
+  Play, Pause, Volume2, VolumeX, Maximize2, Minimize2,
+  ArrowLeft, Gauge, PictureInPicture2, RotateCcw, RotateCw, SkipForward,
   Loader2, ListVideo, X,
 } from 'lucide-react';
 import { useHlsPlayer } from './hlsPlayer';
 import { isTauri } from '@tauri-apps/api/core';
 import { setTrayPlayback, useTrayEvent } from '../../utils/tray';
+import './video-player.css';
 
 interface Props {
   src: string;
@@ -26,6 +27,7 @@ interface Props {
 }
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const VOLUME_SPARKS = [[8, 58], [18, 38], [28, 62], [39, 43], [50, 59], [61, 37], [71, 63], [82, 44], [92, 56]];
 
 export default function VideoPlayer({
   src, title, poster, episodes, currentEpisodeIndex = 0, fullscreenTarget,
@@ -48,6 +50,7 @@ export default function VideoPlayer({
   const [duration, setDuration] = useState(0);
   const [buffered, setBuffered] = useState(0);
   const [showControls, setShowControls] = useState(true);
+  const [lingerVolumeValue, setLingerVolumeValue] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showEpisodeDrawer, setShowEpisodeDrawer] = useState(false);
   const [speed, setSpeed] = useState(() => {
@@ -59,6 +62,7 @@ export default function VideoPlayer({
 
   const [skipFeedback, setSkipFeedback] = useState<{ delta: number } | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const volumeValueTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const speedMenuTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const skipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastClickRef = useRef(0);
@@ -113,6 +117,25 @@ export default function VideoPlayer({
   useEffect(() => { try { localStorage.setItem('player-volume', String(volume)); } catch {} }, [volume]);
   useEffect(() => { try { localStorage.setItem('player-speed', String(speed)); } catch {} }, [speed]);
 
+  const cancelVolumeLinger = () => {
+    if (volumeValueTimer.current !== null) clearTimeout(volumeValueTimer.current);
+    volumeValueTimer.current = null;
+    setLingerVolumeValue(false);
+  };
+
+  const keepVolumeValueBriefly = () => {
+    if (volumeValueTimer.current !== null) clearTimeout(volumeValueTimer.current);
+    setLingerVolumeValue(true);
+    volumeValueTimer.current = setTimeout(() => {
+      volumeValueTimer.current = null;
+      setLingerVolumeValue(false);
+    }, 1500);
+  };
+
+  useEffect(() => () => {
+    if (volumeValueTimer.current !== null) clearTimeout(volumeValueTimer.current);
+  }, []);
+
   // --- 同步视频属性 ---
   useEffect(() => {
     if (videoRef.current) {
@@ -134,6 +157,8 @@ export default function VideoPlayer({
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return;
+      if (e.key === ' ' && el?.closest('button, a[href]')) return;
+      if (el?.closest('[data-player-scroll]') && (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) return;
       const v = videoRef.current;
       if (!v) return;
       switch (e.key) {
@@ -325,6 +350,10 @@ export default function VideoPlayer({
   const trayPosition = Math.floor(currentTime);
   const trayDuration = Number.isFinite(duration) ? Math.floor(duration) : 0;
   const hasPlaybackError = Boolean(errorOverlay);
+  const volumePercent = muted ? 0 : Math.round(volume * 100);
+  const playLabel = playing ? '暂停 (空格)' : '播放 (空格)';
+  const muteLabel = muted ? '取消静音 (M)' : '静音 (M)';
+  const fullscreenLabel = isFullscreen ? '退出全屏 (F)' : '全屏 (F)';
 
   useTrayEvent('tray:playback-action', action => {
     if (hasPlaybackError) return;
@@ -364,7 +393,7 @@ export default function VideoPlayer({
   return (
     <div
       ref={containerRef}
-      className="relative w-full h-full bg-black select-none"
+      className="video-player relative w-full h-full overflow-clip bg-black select-none"
       onMouseLeave={() => { if (playing && !showSpeedMenu && !isFullscreen) setShowControls(false); }}
     >
       <video
@@ -408,9 +437,9 @@ export default function VideoPlayer({
           style={{ top: '50%', left: skipFeedback.delta > 0 ? '60%' : '30%', transform: 'translate(-50%, -50%)' }}
         >
           {skipFeedback.delta > 0 ? (
-            <SkipForward size={40} className="text-white drop-shadow-lg" />
+            <RotateCw size={40} className="player-skip-feedback text-white drop-shadow-lg" />
           ) : (
-            <SkipBack size={40} className="text-white drop-shadow-lg" />
+            <RotateCcw size={40} className="player-skip-feedback text-white drop-shadow-lg" />
           )}
           <span className="text-white text-xl font-bold drop-shadow-lg tabular-nums">
             {skipFeedback.delta > 0 ? '+' : ''}{skipFeedback.delta}s
@@ -418,11 +447,11 @@ export default function VideoPlayer({
         </div>
       )}
 
-      {/* ====== 左上返回按钮（非全屏时，跟随控制条显示） ====== */}
-      {onBack && (
-        <button onClick={onBack}
-          className={`absolute top-4 left-4 z-20 p-2 rounded-xl bg-black/40 hover:bg-black/60 backdrop-blur-md border border-white/10 transition-all duration-300 ${showControls && !isFullscreen ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2 pointer-events-none'}`}>
-          <ArrowLeft size={18} className="text-white/80" />
+      {/* ====== 左上返回按钮（窗口播放时常显） ====== */}
+      {onBack && !isFullscreen && (
+        <button type="button" onClick={onBack} title="返回" aria-label="返回"
+          className="player-control player-control--back absolute top-4 left-4 z-20">
+          <ArrowLeft />
         </button>
       )}
 
@@ -446,7 +475,7 @@ export default function VideoPlayer({
             className={`absolute inset-0 bg-black/45 backdrop-blur-[2px] transition-opacity duration-300 ${showEpisodeDrawer ? 'opacity-100' : 'opacity-0'}`}
             onClick={() => setShowEpisodeDrawer(false)}
           />
-          <aside className={`absolute right-0 top-0 h-full w-[360px] max-w-[86vw] bg-zinc-950/92 backdrop-blur-2xl border-l border-white/10 shadow-2xl shadow-black/60 transition-transform duration-300 ease-out ${showEpisodeDrawer ? 'translate-x-0' : 'translate-x-full'}`}>
+          <aside inert={!showEpisodeDrawer} className={`absolute right-0 top-0 h-full w-[360px] max-w-[86vw] bg-zinc-950/92 backdrop-blur-2xl border-l border-white/10 shadow-2xl shadow-black/60 transition-transform duration-300 ease-out ${showEpisodeDrawer ? 'translate-x-0' : 'translate-x-full'}`}>
             <div className="flex h-full flex-col">
               <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
                 <div className="min-w-0">
@@ -456,16 +485,17 @@ export default function VideoPlayer({
                   </p>
                 </div>
                 <button
-                  onClick={() => setShowEpisodeDrawer(false)}
-                  className="p-2 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.08] transition-colors"
-                  title="关闭"
+                  type="button" onClick={() => setShowEpisodeDrawer(false)}
+                  className="player-control"
+                  title="关闭" aria-label="关闭"
                 >
-                  <X size={18} />
+                  <X />
                 </button>
               </div>
 
               {showEpisodeDrawer && (
-                <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4">
+                <div data-player-scroll tabIndex={0} role="region" aria-label={playbackOptionsTitle}
+                  className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4">
                   {playbackOptions(() => setShowEpisodeDrawer(false))}
                 </div>
               )}
@@ -476,7 +506,8 @@ export default function VideoPlayer({
 
       {/* ====== 底部控制栏 ====== */}
       <div
-        className={`absolute bottom-0 left-0 right-0 z-10 transition-all duration-300 ${showControls ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}
+        className={`player-controls absolute bottom-0 left-0 right-0 z-10 transition-all duration-300 ${showControls ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}
+        data-show-volume-value={lingerVolumeValue ? '' : undefined}
         onMouseMove={resetHideTimer}
         onTouchStart={resetHideTimer}
       >
@@ -518,126 +549,116 @@ export default function VideoPlayer({
         </div>
 
         {/* 按钮栏 */}
-        <div className="relative flex items-center gap-1.5 sm:gap-2.5 px-3 sm:px-4 pb-3 sm:pb-4 pt-1">
-          {/* 后退10秒 */}
-          <button onClick={(e) => { e.stopPropagation(); seekBy(-10, true); }}
-            className="p-1.5 text-white/60 active:text-white active:scale-110 transition-all inline-flex"
-            title="后退10秒 (←)"
-          >
-            <SkipBack size={20} />
-          </button>
-
-          {/* 播放/暂停 */}
-          <button onClick={(e) => { e.stopPropagation(); togglePlay(); }}
-            className="p-2 text-white active:text-brand-400 active:scale-110 transition-all active:scale-90"
-          >
-            {playing ? <Pause size={24} /> : <Play size={24} className="ml-0.5" />}
-          </button>
-
-          {/* 前进10秒 */}
-          <button onClick={(e) => { e.stopPropagation(); seekBy(10, true); }}
-            className="p-1.5 text-white/60 active:text-white active:scale-110 transition-all inline-flex"
-            title="前进10秒 (→)"
-          >
-            <SkipForward size={20} />
-          </button>
-
-          {/* 下一集 */}
-          {hasNext && (
-            <button onClick={nextEpisode}
-              className="p-1.5 text-white/50 hover:text-white hover:scale-110 transition-all ml-1"
-              title="下一集 (N)"
+        <div className="player-toolbar">
+          <div className="player-toolbar-group">
+            <button type="button" onClick={() => seekBy(-10, true)} className="player-control"
+              title="后退 10 秒 (←)" aria-label="后退 10 秒 (←)"
             >
-              <SkipForward size={18} className="stroke-[2.5px]" />
+              <span className="player-seek-icon" aria-hidden="true"><RotateCcw /><span>10</span></span>
             </button>
-          )}
-
-          {/* 音量 */}
-          <div className="flex items-center gap-1 group/vol ml-1">
-            <button onClick={() => setMuted(m => !m)}
-              className="p-1.5 text-white/60 hover:text-white transition-colors"
+            <button type="button" onClick={togglePlay} className="player-control player-control--primary"
+              title={playLabel} aria-label={playLabel}
             >
-              {muted || volume === 0 ? <VolumeX size={19} /> : <Volume2 size={19} />}
+              {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" className="player-play-glyph" />}
             </button>
-            <div className="overflow-hidden w-0 group-hover/vol:w-28 transition-all duration-300 flex items-center gap-2">
-              <input type="range" min="0" max="1" step="0.05"
-                value={muted ? 0 : volume}
-                onChange={e => { const v = parseFloat(e.target.value); setVolume(v); setMuted(false); }}
-                className="w-16 h-1 accent-brand-500 cursor-pointer"
-              />
-              <span className="text-white/50 text-[11px] tabular-nums w-8 text-right">
-                {Math.round((muted ? 0 : volume) * 100)}%
-              </span>
+            <button type="button" onClick={() => seekBy(10, true)} className="player-control"
+              title="前进 10 秒 (→)" aria-label="前进 10 秒 (→)"
+            >
+              <span className="player-seek-icon" aria-hidden="true"><RotateCw /><span>10</span></span>
+            </button>
+            {hasNext && (
+              <button type="button" onClick={nextEpisode} className="player-control" title="下一集 (N)" aria-label="下一集 (N)">
+                <SkipForward fill="currentColor" />
+              </button>
+            )}
+            <div className="player-volume">
+              <button type="button" onClick={() => setMuted(m => !m)}
+                className="player-control" aria-label={muteLabel}
+                onMouseEnter={cancelVolumeLinger} onMouseLeave={keepVolumeValueBriefly}>
+                {volumePercent === 0 ? <VolumeX /> : <Volume2 />}
+              </button>
+              <div className="player-volume-range" data-volume-max={volume === 1 && !muted ? '' : undefined}
+                style={{ '--volume-fill': `${volumePercent}%` } as CSSProperties}>
+                <span className="player-volume-track" aria-hidden="true">
+                  <span className="player-volume-fill">
+                    {VOLUME_SPARKS.map(([x, y], i) => (
+                      <span key={x} className="player-volume-spark"
+                        style={{ left: `${x}%`, top: `${y}%`, '--spark-phase': `${i * -190}ms` } as CSSProperties} />
+                    ))}
+                  </span>
+                </span>
+                <input type="range" min="0" max="100" step="5" aria-label="音量" aria-valuetext={`${volumePercent}%`}
+                  value={volumePercent} className="player-volume-slider"
+                  onChange={e => { setVolume(e.currentTarget.valueAsNumber / 100); setMuted(false); }}
+                  onPointerUp={keepVolumeValueBriefly}
+                />
+                <span className="player-volume-thumb-path" aria-hidden="true">
+                  <span className="player-volume-value">{volumePercent}%</span>
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* 时间 */}
-          <span className="text-white/60 text-xs tabular-nums whitespace-nowrap ml-1">
+          <span className="player-time text-white/75 text-xs tabular-nums whitespace-nowrap">
             {formatTime(currentTime)}
-            <span className="text-white/20 mx-1">/</span>
+            <span className="text-white/35 mx-1">/</span>
             {formatTime(duration)}
           </span>
 
-          <div className="flex-1" />
+          <div className="player-toolbar-group player-toolbar-actions">
+            {episodes && episodes.length > 1 && (
+              <span className="player-episode-count text-white/55 text-xs tabular-nums">{currentEpisodeIndex + 1}/{episodes.length}</span>
+            )}
+            {isFullscreen && playbackOptions && (
+              <button type="button" onClick={() => { setShowEpisodeDrawer(true); setShowControls(true); }}
+                className="player-control" title={playbackOptionsTitle} aria-label={playbackOptionsTitle} aria-expanded={showEpisodeDrawer}
+              >
+                <ListVideo />
+              </button>
+            )}
 
-          {/* 当前集数指示 */}
-          {episodes && episodes.length > 1 && (
-            <span className="text-white/30 text-xs tabular-nums">{currentEpisodeIndex + 1}/{episodes.length}</span>
-          )}
-
-          {/* 全屏选集 */}
-          {isFullscreen && playbackOptions && (
-            <button onClick={() => { setShowEpisodeDrawer(true); setShowControls(true); }}
-              className="px-2 py-1 rounded-lg text-xs transition-all flex items-center gap-1.5 text-white/55 hover:text-white hover:bg-white/5"
-              title={playbackOptionsTitle}
-            >
-              <ListVideo size={15} />{playbackOptionsTitle}
-            </button>
-          )}
-
-          {/* 倍速 */}
-          <div className="relative">
-            <button onClick={() => {
-              setShowSpeedMenu(v => !v);
-              if (speedMenuTimer.current) clearTimeout(speedMenuTimer.current);
-            }}
-              onMouseEnter={() => { if (speedMenuTimer.current) clearTimeout(speedMenuTimer.current); }}
-              onMouseLeave={() => { speedMenuTimer.current = setTimeout(() => setShowSpeedMenu(false), 2000); }}
-              className={`px-2 py-1 rounded-lg text-xs transition-all flex items-center gap-1 ${showSpeedMenu ? 'bg-brand-500/20 text-brand-400' : 'text-white/50 hover:text-white hover:bg-white/5'}`}
-            >
-              <Gauge size={13} />{speed}x
-            </button>
-            {showSpeedMenu && (
-              <div className="absolute bottom-full right-0 mb-2 bg-zinc-950/95 backdrop-blur-2xl border border-zinc-700/50 rounded-xl overflow-hidden shadow-2xl"
+            {/* 倍速 */}
+            <div className="relative">
+              <button type="button" onClick={() => {
+                setShowSpeedMenu(v => !v);
+                if (speedMenuTimer.current) clearTimeout(speedMenuTimer.current);
+              }}
                 onMouseEnter={() => { if (speedMenuTimer.current) clearTimeout(speedMenuTimer.current); }}
                 onMouseLeave={() => { speedMenuTimer.current = setTimeout(() => setShowSpeedMenu(false), 2000); }}
+                className="player-control player-control--speed"
+                title="倍速" aria-label={`倍速 ${speed}x`} aria-expanded={showSpeedMenu}
               >
-                {SPEEDS.map(s => (
-                  <button key={s}
-                    onClick={() => { setSpeed(s); setShowSpeedMenu(false); }}
-                    className={`w-full text-left px-4 py-2.5 text-sm hover:bg-white/5 transition-colors ${s === speed ? 'text-brand-400 font-semibold bg-brand-500/10' : 'text-white/70'}`}
-                  >
-                    {s}x {s === 1 ? '(默认)' : ''}
-                  </button>
-                ))}
-              </div>
-            )}
+                <Gauge />{speed}x
+              </button>
+              {showSpeedMenu && (
+                <div className="absolute bottom-full right-0 mb-2 bg-zinc-950/95 backdrop-blur-2xl border border-zinc-700/50 rounded-xl overflow-hidden shadow-2xl"
+                  onMouseEnter={() => { if (speedMenuTimer.current) clearTimeout(speedMenuTimer.current); }}
+                  onMouseLeave={() => { speedMenuTimer.current = setTimeout(() => setShowSpeedMenu(false), 2000); }}
+                >
+                  {SPEEDS.map(s => (
+                    <button key={s} type="button"
+                      onClick={() => { setSpeed(s); setShowSpeedMenu(false); }}
+                      className={`w-full text-left whitespace-nowrap px-4 py-2.5 text-sm hover:bg-white/5 transition-colors ${s === speed ? 'text-brand-400 font-semibold bg-brand-500/10' : 'text-white/70'}`}
+                    >
+                      {s}x {s === 1 ? '(默认)' : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button type="button" onClick={togglePiP}
+              className="player-control" title="画中画 (P)" aria-label="画中画 (P)"
+            >
+              <PictureInPicture2 />
+            </button>
+
+            <button type="button" onClick={toggleFullscreen} className="player-control player-control--fullscreen"
+              title={fullscreenLabel} aria-label={fullscreenLabel}
+            >
+              {isFullscreen ? <Minimize2 /> : <Maximize2 />}
+            </button>
           </div>
-
-          {/* PiP */}
-          <button onClick={togglePiP}
-            className="p-1.5 text-white/50 hover:text-white hover:bg-white/5 rounded-lg transition-all"
-            title="画中画 (P)"
-          >
-            <PictureInPicture2 size={17} />
-          </button>
-
-          {/* 全屏 */}
-          <button onClick={toggleFullscreen} title={isFullscreen ? '退出全屏 (F)' : '全屏 (F)'}
-            className="p-1.5 text-white/60 hover:text-white hover:bg-white/5 rounded-lg transition-all"
-          >
-            {isFullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
-          </button>
         </div>
       </div>
 

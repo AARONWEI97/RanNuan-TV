@@ -108,7 +108,7 @@ export const useFavoriteStore = create<FavoriteState>()(
 // ==================== 观看历史（持久化，最多 100 条，记录播放位置 + 集数） ====================
 export interface HistoryEntry {
   item: MediaItem;
-  watchedAt: string;    // ISO 8601，首次播放时间
+  watchedAt: string;    // ISO 8601，最近一次打开播放时间
   playPosition: number; // 秒，最后播放位置
   duration: number;     // 秒，视频总时长
   /** 上次播放的源/线路索引（多线路时） */
@@ -117,6 +117,15 @@ export interface HistoryEntry {
   episodeIndex: number;
   /** 上次播放的剧集名（冗余存储，历史页可直接显示，无需重新拉详情） */
   episodeTitle?: string;
+}
+
+/** 按本地日历分组，不能使用 ISO 字符串的 UTC 日期。 */
+export function getHistoryDay(watchedAt: string): string | null {
+  const date = new Date(watchedAt);
+  if (Number.isNaN(date.getTime())) return null;
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 /** 记录播放进度的可选上下文（哪一集的哪个时间点） */
@@ -130,6 +139,7 @@ interface HistoryState {
   entries: HistoryEntry[];
   addToHistory: (item: MediaItem, ctx?: HistoryProgress) => void;
   removeFromHistory: (item: MediaItem) => void;
+  clearHistoryDay: (day: string | null) => void;
   clearHistory: () => void;
   /** 更新播放位置（播放中周期性调用），可同时更新集数上下文 */
   updatePlayPosition: (item: MediaItem, position: number, dur: number, ctx?: HistoryProgress) => void;
@@ -174,6 +184,8 @@ export const useHistoryStore = create<HistoryState>()(
           const key = favKey(item);
           return { entries: s.entries.filter((e) => favKey(e.item) !== key) };
         }),
+      clearHistoryDay: (day) =>
+        set((s) => ({ entries: s.entries.filter((entry) => getHistoryDay(entry.watchedAt) !== day) })),
       clearHistory: () => set({ entries: [] }),
       updatePlayPosition: (item, position, dur, ctx) =>
         set((s) => {

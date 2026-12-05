@@ -11,16 +11,20 @@ export default function Layout() {
   const { pathname } = useLocation();
   const isHeroPage = heroRoutes.has(pathname);
   const isSearchPage = useMatch('/search');
+  const isPlayerPage = useMatch('/player/:siteKey/:id');
 
   return (
     <div className={`flex h-screen bg-zinc-950 text-white overflow-hidden ${isHeroPage ? 'home-shell' : ''}`}>
       <Sidebar onNavigate={navigate} />
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <div className={isHeroPage ? 'home-chrome' : 'shrink-0'}>
           <TitleBar />
           {!isSearchPage && <TopBar onNavigate={navigate} />}
         </div>
-        <main key={isHeroPage ? pathname : 'inner'} className={`flex-1 overflow-y-auto ${isHeroPage ? 'home-main' : 'p-6'}`}>
+        <main
+          key={isHeroPage ? pathname : isPlayerPage ? 'player' : 'inner'}
+          className={`flex-1 min-h-0 ${isPlayerPage ? 'overflow-clip' : `overflow-y-auto ${isHeroPage ? 'home-main' : 'p-6'}`}`}
+        >
           <Outlet />
         </main>
       </div>

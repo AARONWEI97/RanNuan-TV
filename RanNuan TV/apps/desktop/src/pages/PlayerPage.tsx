@@ -355,8 +355,9 @@ export default function PlayerPage() {
   // ================================================================
   // 播放页（Layout 内：左播放器 + 右玻璃侧栏）
   // ================================================================
+  const sidebarToggleLabel = sidebarOpen ? '收起侧栏' : '展开侧栏';
   return (
-    <div className="-m-6 h-[calc(100vh-64px)] bg-zinc-950 flex overflow-hidden">
+    <div className="h-full min-h-0 bg-zinc-950 flex overflow-clip">
       {/* ====== 播放器 ====== */}
       <div ref={fullscreenTarget} className="flex-1 min-w-0 relative bg-black">
         <VideoPlayer
@@ -383,29 +384,21 @@ export default function PlayerPage() {
       </div>
 
       {/* ====== 右侧玻璃侧栏 ====== */}
-      <div className={`relative shrink-0 group/sidebar`}>
+      <div className="relative shrink-0 group/sidebar">
         {/* 收起/展开按钮（统一位置：侧栏左边缘中部） */}
-        <div className="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-full z-50">
-          {/* 收起 */}
-          <button onClick={() => setSidebarOpen(false)}
-            className={`w-7 h-14 flex items-center justify-center bg-zinc-900/60 hover:bg-zinc-800/80 backdrop-blur-xl border border-white/[0.06] hover:border-white/[0.14] rounded-l-lg transition-all duration-300 ${sidebarOpen ? 'opacity-0 group-hover/sidebar:opacity-100' : 'opacity-0 pointer-events-none'}`}
-            title="收起侧栏">
-            <ChevronRight size={14} className="text-white/50 group-hover/sidebar:text-white/80 transition-colors" />
-          </button>
-          {/* 展开（同一位置） */}
-          <button onClick={() => setSidebarOpen(true)}
-            className={`absolute inset-0 flex items-center justify-center bg-zinc-900/60 hover:bg-zinc-800/80 backdrop-blur-xl border border-white/[0.06] hover:border-white/[0.14] rounded-l-lg transition-all duration-300 ${sidebarOpen ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}
-            title="展开侧栏">
-            <ChevronLeft size={14} className="text-white/50 hover:text-white/80 transition-colors" />
-          </button>
-        </div>
+        <button type="button" onClick={() => setSidebarOpen(open => !open)}
+          title={sidebarToggleLabel} aria-label={sidebarToggleLabel} aria-expanded={sidebarOpen}
+          className={`absolute left-0 top-1/2 -translate-y-1/2 -translate-x-full z-50 w-7 h-14 flex items-center justify-center bg-zinc-900/60 hover:bg-zinc-800/80 backdrop-blur-xl border border-white/[0.06] hover:border-white/[0.14] rounded-l-lg text-white/60 hover:text-white transition-all duration-300 ${sidebarOpen ? 'opacity-0 group-hover/sidebar:opacity-100 focus-visible:opacity-100' : 'opacity-100'}`}>
+          {sidebarOpen ? <ChevronRight size={20} strokeWidth={3.5} /> : <ChevronLeft size={20} strokeWidth={3.5} />}
+        </button>
 
         {/* 侧栏本体 */}
-        <div className={`h-full transition-all duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] overflow-hidden ${sidebarOpen ? 'w-80 lg:w-96' : 'w-0'}`}>
+        <div inert={!sidebarOpen} className={`h-full transition-[width] duration-500 ease-[cubic-bezier(0.4,0,0.2,1)] overflow-clip ${sidebarOpen ? 'w-80 lg:w-96' : 'w-0'}`}>
           <div className="h-full w-80 lg:w-96 bg-zinc-950/80 backdrop-blur-3xl border-l border-white/[0.06] flex flex-col shadow-2xl shadow-black/40">
 
           {/* ====== 内容 ====== */}
-          <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-5">
+          <div data-player-scroll role="region" aria-label="影片信息、选集与相关推荐" tabIndex={0}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden p-4 space-y-5">
 
             {/* 封面图 + 标题 */}
             {detail && (
