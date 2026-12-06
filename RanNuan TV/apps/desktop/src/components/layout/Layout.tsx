@@ -6,7 +6,7 @@ import './home-layout.css';
 
 const heroRoutes = new Set(['/', '/movie', '/tv', '/variety', '/anime', '/short-drama', '/sports']);
 
-export default function Layout() {
+export default function Layout({ enteringCinema }: { enteringCinema: boolean }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isHeroPage = heroRoutes.has(pathname);
@@ -14,7 +14,7 @@ export default function Layout() {
   const isPlayerPage = useMatch('/player/:siteKey/:id');
 
   return (
-    <div className={`flex h-screen bg-zinc-950 text-white overflow-hidden ${isHeroPage ? 'home-shell' : ''}`}>
+    <div className={`flex h-screen bg-zinc-950 text-white overflow-hidden ${isHeroPage ? 'home-shell' : ''} ${enteringCinema ? 'cinema-destination' : ''}`}>
       <Sidebar onNavigate={navigate} />
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <div className={isHeroPage ? 'home-chrome' : 'shrink-0'}>

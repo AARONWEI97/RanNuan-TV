@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Schedule
@@ -61,6 +62,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import coil.compose.AsyncImage
 import com.rannuan.tv.R
 import com.rannuan.tv.data.api.RanNuanApi
@@ -68,6 +73,7 @@ import com.rannuan.tv.data.model.MediaDetail
 import com.rannuan.tv.ui.theme.Brand400
 import com.rannuan.tv.ui.theme.Error500
 import com.rannuan.tv.ui.theme.Zinc400
+import com.rannuan.tv.ui.theme.Zinc300
 import com.rannuan.tv.ui.theme.Zinc500
 import com.rannuan.tv.ui.theme.Zinc600
 import com.rannuan.tv.ui.theme.Zinc800
@@ -108,6 +114,7 @@ fun ProfileScreen(initialTab: String = "", onNavigate: (String) -> Unit) {
     // ── 观看历史 ──
     var history by remember { mutableStateOf(WatchingHistoryStore.getHistory(context)) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
+    var historyEntryToDelete by remember { mutableStateOf<WatchingHistoryStore.HistoryItem?>(null) }
 
     // ── 收藏 ──
     var favoriteKeys by remember { mutableStateOf(FavoritesStore.getFavoriteKeys(context)) }
@@ -239,7 +246,7 @@ fun ProfileScreen(initialTab: String = "", onNavigate: (String) -> Unit) {
 
         when (selectedTab) {
             0 -> FavoritesTab(favLoading, favoriteDetails, favoriteKeys, onNavigate, context, scope, api)
-            1 -> HistoryTab(history, showClearHistoryDialog, onNavigate, context, {
+            1 -> HistoryTab(history, showClearHistoryDialog, historyEntryToDelete, onNavigate, context, {
                 showClearHistoryDialog = true
             }, {
                 showClearHistoryDialog = false
@@ -247,6 +254,13 @@ fun ProfileScreen(initialTab: String = "", onNavigate: (String) -> Unit) {
                 WatchingHistoryStore.clearHistory(context)
                 history = emptyList()
                 showClearHistoryDialog = false
+            }, { item ->
+                historyEntryToDelete = item
+            }, {
+                val item = historyEntryToDelete ?: return@HistoryTab
+                WatchingHistoryStore.removeHistory(context, item.siteKey, item.id)
+                history = history.filterNot { it.siteKey == item.siteKey && it.id == item.id }
+                historyEntryToDelete = null
             })
             2 -> DonationTab()
         }
@@ -401,11 +415,14 @@ private fun FavoriteCard(
 private fun HistoryTab(
     history: List<WatchingHistoryStore.HistoryItem>,
     showClearDialog: Boolean,
+    pendingDeletion: WatchingHistoryStore.HistoryItem?,
     onNavigate: (String) -> Unit,
     context: android.content.Context,
     onShowClear: () -> Unit,
     onDismissClear: () -> Unit,
-    onConfirmClear: () -> Unit
+    onConfirmClear: () -> Unit,
+    onRequestDelete: (WatchingHistoryStore.HistoryItem?) -> Unit,
+    onConfirmDelete: () -> Unit
 ) {
     if (history.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -422,6 +439,7 @@ private fun HistoryTab(
             }
         }
     } else {
+        val groupedHistory = history.groupBy { localHistoryDay(it.timestamp) }
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
@@ -443,65 +461,63 @@ private fun HistoryTab(
                 Spacer(Modifier.height(8.dp))
             }
 
-            items(history, key = { "${it.siteKey}:${it.id}" }) { item ->
-                GlassCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 3.dp)
-                        .clickable {
-                            val sourceIndex = item.sourceIndex.coerceAtLeast(0)
-                            val episodeIndex = if (item.episodeIndex >= 0) {
-                                item.episodeIndex
-                            } else {
-                                inferLegacyEpisodeIndex(item.episode)
-                            }
-                            val posParam = if (item.position > 0) "&pos=${item.position}" else ""
-                            onNavigate(
-                                "player/${item.siteKey}/${item.id}?src=$sourceIndex&ep=$episodeIndex$posParam"
-                            )
-                        },
-                    cornerRadius = 12.dp
-                ) {
+            groupedHistory.forEach { (day, entries) ->
+                item(key = "history-day-$day") {
                     Row(
-                        modifier = Modifier.padding(10.dp),
+                        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).background(Zinc800)) {
-                            AsyncImage(
-                                model = ImageProxy.proxy(item.cover),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        Text(day, color = Zinc300, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text("${entries.size} 部", color = Zinc600, fontSize = 11.sp)
+                        Spacer(Modifier.weight(1f))
+                        if (day == localHistoryDay(System.currentTimeMillis())) {
+                            Text("最近播放", color = Brand400, fontSize = 11.sp)
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                item.title,
-                                color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (item.episode.isNotBlank()) {
-                                    Text(
-                                        item.episode,
-                                        color = Zinc500, fontSize = 12.sp, maxLines = 1,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
+                    }
+                }
+                items(entries, key = { "${it.siteKey}:${it.id}" }) { item ->
+                    val progress = item.position.takeIf { it > 0 }
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        cornerRadius = 14.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val sourceIndex = item.sourceIndex.coerceAtLeast(0)
+                                    val episodeIndex = if (item.episodeIndex >= 0) item.episodeIndex else inferLegacyEpisodeIndex(item.episode)
+                                    val posParam = progress?.let { "&pos=$it" }.orEmpty()
+                                    onNavigate("player/${item.siteKey}/${item.id}?src=$sourceIndex&ep=$episodeIndex$posParam")
                                 }
-                                if (item.position > 0) {
-                                    Text(
-                                        "续播 ${formatPosition(item.position)} ",
-                                        color = Brand400, fontSize = 11.sp
-                                    )
-                                }
-                                Text(
-                                    formatTimestamp(item.timestamp),
-                                    color = Zinc600, fontSize = 11.sp
+                                .padding(start = 9.dp, top = 9.dp, bottom = 9.dp, end = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(76.dp, 52.dp).clip(RoundedCornerShape(9.dp)).background(Zinc800)) {
+                                AsyncImage(
+                                    model = ImageProxy.proxy(item.cover),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
                                 )
                             }
+                            Spacer(Modifier.width(11.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(item.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    listOfNotNull(item.episode.takeIf { it.isNotBlank() }, progress?.let { "续播 ${formatPosition(it)}" }).joinToString(" · ").ifBlank { "开始播放" },
+                                    color = if (progress != null) Brand400 else Zinc500,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                                Text(SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.timestamp)), color = Zinc600, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+                            }
+                            IconButton(onClick = { onRequestDelete(item) }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "删除${item.title}", tint = Zinc500, modifier = Modifier.size(19.dp))
+                            }
                         }
-                        Icon(Icons.Filled.ChevronRight, null, tint = Zinc600, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -527,6 +543,31 @@ private fun HistoryTab(
                 }
             }
         )
+    }
+    if (pendingDeletion != null) {
+        AlertDialog(
+            onDismissRequest = { onRequestDelete(null) },
+            containerColor = Zinc900,
+            title = { Text("删除这条记录？", color = Color.White) },
+            text = { Text("将从观看历史中删除「${pendingDeletion.title}」。", color = Zinc400) },
+            confirmButton = {
+                TextButton(onClick = onConfirmDelete) { Text("删除", color = Error500) }
+            },
+            dismissButton = {
+                TextButton(onClick = { onRequestDelete(null) }) { Text("取消", color = Zinc500) }
+            }
+        )
+    }
+}
+
+private fun localHistoryDay(timestamp: Long): String {
+    val entry = Calendar.getInstance().apply { timeInMillis = timestamp }
+    val today = Calendar.getInstance()
+    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    return when {
+        entry.get(Calendar.ERA) == today.get(Calendar.ERA) && entry.get(Calendar.YEAR) == today.get(Calendar.YEAR) && entry.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR) -> "今天"
+        entry.get(Calendar.ERA) == yesterday.get(Calendar.ERA) && entry.get(Calendar.YEAR) == yesterday.get(Calendar.YEAR) && entry.get(Calendar.DAY_OF_YEAR) == yesterday.get(Calendar.DAY_OF_YEAR) -> "昨天"
+        else -> SimpleDateFormat("yyyy年M月d日", Locale.getDefault()).format(Date(timestamp))
     }
 }
 

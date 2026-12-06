@@ -251,7 +251,7 @@ Response: { "total": 520, "page": 1, "pageSize": 30, "totalPages": 18, "list": [
 | **豆瓣图片代理** | ✅ | proxyImg 支持 doubanio.com → `/api/img` + Referer |
 | **分页组件精简** | ✅ | 移除"每页N条"选择器（未接入后端） |
 | **Tauri 桌面包** | ✅ | 自定义标题栏 + 系统托盘 + 后端 sidecar 自动启动 + 关闭隐藏托盘 |
-| **启动动画** | ✅ | 影院风格 SplashScreen：放映机锥形光束 + Logo动画 + 漂浮元素 + Web Audio音效 + 观众席剪影；已在 App 入口重新挂载 |
+| **启动动画** | ✅ | 冉冉熊抬头看银幕升起，墨镜小狗 Logo 与「冉暖TV」显现，镜头穿过银幕进入页面，全程静音，约 3.75 秒 |
 | **桌面播放控制栏** | ✅ | 圆角粗线图标、全屏隐藏返回按钮、橙黑音量条与跟随滑块的百分比浮标 |
 | 页面keep-alive | ✅ | 模块级globalPageCache + 滚动位置恢复 |
 | 图片懒加载 | ✅ | /api/thumbnail三方案 |
@@ -507,10 +507,10 @@ pnpm tauri build
 
 ```
 RanNuan TV.exe 启动
-  → SplashScreen: 影院启动动画（3s，放映机光束+Logo+音效）
   → Rust 壳: 自定义标题栏 + 系统托盘
   → setup() 自动 spawn: 内置 node-runtime/node.exe server.js (CREATE_NO_WINDOW 无黑窗口, 监听 :3000)
   → WebView 加载前端 (dist/)
+  → SplashScreen: 冉冉熊看银幕（约 3.75 秒，与页面并行加载）
   → 前端通过 localhost:3000 访问后端 API
   → 点 × → 隐藏到托盘（不退出）
   → 托盘右键菜单: 显示/隐藏 | 退出（退出时 taskkill 清理后端进程）
@@ -519,14 +519,11 @@ RanNuan TV.exe 启动
 **启动动画（SplashScreen）设计**：
 | 元素 | 实现 |
 |------|------|
-| 美学方向 | 黄金时代影院复古 — 琥珀金暖光 + 深黑背景 |
-| Logo 入场 | 弹性旋转 + 光晕脉冲（cubic-bezier 弹簧曲线） |
-| 放映机光束 | 底部光源 → 双层 clipPath 锥形向上扩散 + 灰尘颗粒漂浮 |
-| 胶卷穿孔 | 左右两侧 12 个穿孔明暗交替 |
-| 影院元素 | 🍿🥤🎞️⭐ 爆米花/可乐/胶卷/星星各自独立漂浮动画 |
-| 氛围 | 底部烟雾层 + 观众席剪影 |
-| 音效（Web Audio） | 放映机低频嗡鸣 + 胶卷咔哒三连击 + 开场钟声渐弱 |
-| 消退 | 3 秒后淡出进入首页 |
+| 0–760 ms | 左下角的冉冉熊随银幕亮起抬头向右看，四帧取自现有宠物动作图，并随应用打包 |
+| 220–1480 ms | 暖棕色银幕展开，墨镜小狗 Logo 与「冉暖TV」显现并停稳 |
+| 1480–3750 ms | 镜头从静止开始推近，首页在幕内用约 1.08 秒显现，随幕框同步推进，减速落到原尺寸后停留约 0.11 秒再卸载 |
+| 减少动态效果 | 静态 Logo 与字标停留 200 ms，再用 120 ms 淡出 |
+| 声音 | 全程静音 |
 
 **入口挂载说明**：`apps/desktop/src/App.tsx` 通过 `showSplash` 状态挂载 `SplashScreen`，`onFinish` 后卸载。该动画是前端覆盖层，不阻塞后端 sidecar 启动；分类后端预热仍由 `server/server.js` 在监听成功后后台执行。
 

@@ -1,0 +1,198 @@
+.cinema-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.cinema-camera, .cinema-destination {
+  animation: 2160ms cubic-bezier(.44,0,.38,1) 1480ms both;
+}
+
+/* Project the live route into the aperture. Both layers share one camera move,
+   ending at the page's native size before the overlay is removed. */
+.cinema-destination {
+  transform-origin: center;
+  animation-name: cinema-land;
+}
+
+.cinema-camera {
+  --left: 33%;
+  --right: 85%;
+  --top: 14%;
+  --bottom: 66%;
+  position: absolute;
+  inset: 0;
+  transform-origin: 59% 40%;
+  animation-name: cinema-push;
+}
+
+.cinema-room {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 60% 48%, #514337 0%, #272325 34%, transparent 68%),
+    linear-gradient(110deg, #0b0c10, #15151b 65%, #0c0d10);
+  clip-path: polygon(0 0, var(--left) 0, var(--left) var(--bottom),
+    var(--right) var(--bottom), var(--right) var(--top), var(--left) var(--top),
+    var(--left) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.cinema-room::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 28%;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(7vw - 2px),
+    #08090c33 calc(7vw - 2px) 7vw);
+}
+
+.cinema-floor {
+  position: absolute;
+  inset: 68% 0 0;
+  background:
+    radial-gradient(ellipse 52% 80% at 59% -8%, #65503c55, transparent 80%),
+    linear-gradient(#141316, #090a0d 84%);
+  border-top: 1px solid #deb88713;
+}
+
+.cinema-aperture {
+  position: absolute;
+  left: var(--left);
+  top: var(--top);
+  width: calc(var(--right) - var(--left));
+  height: calc(var(--bottom) - var(--top));
+  overflow: hidden;
+}
+
+/* This plate covers the page while the physical screen rises from its housing. */
+.cinema-aperture::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, #222023, #302a28 56%, #211f21);
+  animation: cinema-clear 320ms ease-in-out 1430ms both;
+}
+
+.cinema-aperture::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 2.5vw #c8a37830, inset 0 0 0 1px #e6d6c477;
+  animation: cinema-clear 800ms ease-out 2700ms both;
+}
+
+.cinema-screen {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-top: 2px solid #c5b398;
+  background: radial-gradient(ellipse at 52% 42%, #68584b, #4a403a 58%, #302c2c);
+  box-shadow: inset 0 0 3vw #51443b20;
+  animation: cinema-rise 940ms cubic-bezier(.42,0,.28,1) 220ms both,
+    cinema-clear 1080ms ease-in-out 1720ms both;
+}
+
+.cinema-wordmark {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1.35vw, 22px);
+  color: #f4eada;
+  font: 650 clamp(25px, 3.8vw, 80px)/1.1 'Microsoft YaHei UI', sans-serif;
+  letter-spacing: .045em;
+  animation: cinema-title 520ms ease-out 680ms both,
+    cinema-clear 600ms ease-in-out 1620ms forwards;
+}
+
+.cinema-wordmark img {
+  width: clamp(40px, 5.2vw, 108px);
+  height: auto;
+}
+
+.cinema-tv {
+  margin-left: .25em;
+  font: 600 .55em/1 'Segoe UI', sans-serif;
+  letter-spacing: .055em;
+}
+
+.cinema-foreground {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: 59% 40%;
+  animation: cinema-pass-viewer 1710ms cubic-bezier(.50,0,.48,1) 1480ms both;
+}
+
+.cinema-viewer {
+  position: absolute;
+  left: 15%;
+  bottom: 3%;
+  width: clamp(136px, min(22vw, 39vh), 350px);
+  aspect-ratio: 192 / 208;
+}
+
+.cinema-dog {
+  position: absolute;
+  inset: 0;
+  background: url('/splash-ranran.webp') left center / 400% 100% no-repeat;
+  filter: brightness(.83);
+  animation: cinema-look-up 530ms steps(3, end) 230ms both,
+    cinema-screen-light 740ms ease-in-out 220ms both;
+}
+
+.cinema-seat {
+  position: absolute;
+  left: -13%;
+  right: -12%;
+  top: 76%;
+  height: 65%;
+  border-radius: 32% 28% 0 0 / 20% 20% 0 0;
+  border-top: 2px solid #6c5546;
+  background: linear-gradient(175deg, #392f2d, #1d1b20 23%, #111116 65%);
+  transform: rotate(-5deg);
+}
+
+@keyframes cinema-look-up {
+  to { background-position: 100% center; }
+}
+@keyframes cinema-screen-light {
+  from { opacity: .46; }
+  to { opacity: 1; }
+}
+@keyframes cinema-rise {
+  from { transform: translateY(calc(100% - 2px)); }
+  to { transform: translateY(0); }
+}
+@keyframes cinema-title {
+  from { transform: translateY(8%); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes cinema-push {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(-9%, 10%) scale(1.93); }
+}
+@keyframes cinema-land {
+  from { transform: translate(9%, -10%) scale(.52); }
+  to { transform: none; }
+}
+@keyframes cinema-pass-viewer {
+  from { transform: scale(1); }
+  to { transform: scale(3.6); }
+}
+@keyframes cinema-clear {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cinema-splash {
+    background: #101013;
+    animation: cinema-clear 120ms linear 200ms both;
+  }
+  .cinema-destination, .cinema-camera, .cinema-screen, .cinema-wordmark { animation: none; }
+  .cinema-room, .cinema-foreground, .cinema-aperture::before, .cinema-aperture::after { display: none; }
+  .cinema-aperture { inset: 0; width: auto; height: auto; }
+  .cinema-screen { border: 0; background: none; box-shadow: none; }
+  .cinema-wordmark { color: #f3ece0; }
+}

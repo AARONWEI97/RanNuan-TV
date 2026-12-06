@@ -1,335 +1,172 @@
 package com.rannuan.tv.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.*
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.util.lerp
+import com.rannuan.tv.R
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
-import kotlin.random.Random
 
-/** 桌面端 SplashScreen.tsx 的 Compose 等价实现 */
+private const val RuntimeMs = 3750
+private val cameraEase = CubicBezierEasing(.44f, 0f, .38f, 1f)
+private val roomColor = Color(0xFF101014)
+private val paper = Color(0xFFF4EADA)
+private fun beat(time: Float, start: Int, length: Int): Float =
+    cameraEase.transform(((time - start) / length).coerceIn(0f, 1f))
+
+/** Same aperture for the auditorium and the live page. In portrait it opens vertically
+ * as the camera approaches, so the content inside always keeps its native proportions. */
+private fun Size.screenAt(time: Float): Rect {
+    val progress = beat(time, 1480, 2160)
+    val portrait = height > width
+    val w = width * lerp(if (portrait) .82f else .52f, 1f, progress)
+    val h = lerp(min(height * .52f, w / 1.72f), height, progress)
+    val cx = width * lerp(if (portrait) .54f else .59f, .5f, progress)
+    val cy = height * lerp(if (portrait) .37f else .40f, .5f, progress)
+    return Rect(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+}
+
 @Composable
-fun SplashScreen(onFinish: () -> Unit) {
-    var phase by remember { mutableIntStateOf(0) } // 0=显示, 1=淡出
-    val density = LocalDensity.current
-
-    // 无限动画：光束闪烁、发光脉冲
-    val infiniteTransition = rememberInfiniteTransition(label = "splash")
-    val beamAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.5f, targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(tween(3000, easing = EaseInOutCubic), RepeatMode.Reverse),
-        label = "beam"
-    )
-    val glowScale by infiniteTransition.animateFloat(
-        initialValue = 1f, targetValue = 1.3f,
-        animationSpec = infiniteRepeatable(tween(2000, easing = EaseInOutCubic), RepeatMode.Reverse),
-        label = "glow"
-    )
-
-    // 初始动画
-    val logoScale by animateFloatAsState(
-        targetValue = if (phase == 0) 1f else 0.3f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 300f),
-        label = "logo"
-    )
-    val logoRotation by animateFloatAsState(
-        targetValue = if (phase == 0) 0f else -15f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 300f),
-        label = "logoRotate"
-    )
-
-    // 自动终止
-    LaunchedEffect(Unit) {
-        delay(2600)
-        phase = 1
-        delay(700)
-        onFinish()
+fun SplashScreen(content: @Composable (playing: Boolean) -> Unit) {
+    var playing by rememberSaveable { mutableStateOf(true) }
+    var still by remember { mutableStateOf(false) }
+    val clock = remember { mutableFloatStateOf(0f) }
+    val preparePage by remember { derivedStateOf { clock.floatValue >= 1200f } }
+    LaunchedEffect(playing) {
+        if (playing) {
+            val motion = coroutineContext[MotionDurationScale]
+            still = motion?.scaleFactor == 0f
+            if (still) delay(200)
+            else {
+                var previous = withFrameNanos { it }
+                while (clock.floatValue < RuntimeMs) {
+                    val now = withFrameNanos { it }
+                    val speed = motion?.scaleFactor ?: 1f
+                    if (speed == 0f) break
+                    // A slow first composition or a background/resume gap must not skip the reveal.
+                    clock.floatValue += ((now - previous) / 1_000_000f).coerceAtMost(64f) / speed
+                    previous = now
+                }
+            }
+            playing = false
+        }
     }
 
-    // 整体淡出
-    val containerAlpha by animateFloatAsState(
-        targetValue = if (phase == 0) 1f else 0f,
-        animationSpec = tween(700),
-        label = "fadeOut"
-    )
+    Box(Modifier.fillMaxSize()) {
+        val projection = if (playing) Modifier.clearAndSetSemantics {}.graphicsLayer {
+            val screen = size.screenAt(clock.floatValue)
+            scaleX = screen.width / size.width
+            scaleY = scaleX
+            translationX = screen.center.x - size.width / 2
+            translationY = screen.center.y - size.height / 2
+        } else Modifier
+        if (preparePage || !playing || still) {
+            Box(Modifier.fillMaxSize().then(projection)) { content(playing) }
+        }
+        if (playing) CinemaScene({ clock.floatValue }, still)
+    }
+}
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF080810))
-            .alpha(containerAlpha)
+@Composable
+private fun CinemaScene(time: () -> Float, still: Boolean) {
+    val dog = ImageBitmap.imageResource(R.drawable.splash_ranran)
+    val logo = ImageBitmap.imageResource(R.drawable.thumb_logo)
+    val measurer = rememberTextMeasurer()
+    val name = remember {
+        buildAnnotatedString {
+            append("冉暖")
+            withStyle(SpanStyle(fontSize = 15.sp)) { append(" TV") }
+        }
+    }
+    val title = measurer.measure(name, style = TextStyle(color = paper, fontSize = 25.sp, fontWeight = FontWeight.SemiBold))
+    val room = remember { Brush.verticalGradient(listOf(Color(0xFF18181D), Color(0xFF302A29), roomColor)) }
+    val cloth = remember { Brush.verticalGradient(listOf(Color(0xFF66574C), Color(0xFF403934))) }
+    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "冉冉熊看着冉暖TV的银幕亮起" }
+        .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
     ) {
-        // ===== 放映机光束 =====
-        // 光源底座光晕
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(y = (-4).dp)
-                .size(12.dp)
-                .scale(glowScale)
-                .background(Color(0xFFFFBF24).copy(alpha = 0.3f), CircleShape)
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(y = (-3).dp)
-                .size(8.dp)
-                .scale(glowScale * 0.8f)
-                .background(Color.White.copy(alpha = 0.4f), CircleShape)
-        )
+        val t = time()
+        val screen = if (still) Rect(Offset.Zero, size) else size.screenAt(t)
+        val light = 1f - beat(t, 1720, 1080)
+        val ink = beat(t, 680, 520) * (1f - beat(t, 1620, 600))
+        val rise = beat(t, 220, 940)
+        val top = if (still) 0f else lerp(screen.bottom - 1f, screen.top, rise)
 
-        // 锥形光束（Canvas 绘制）
-        Canvas(modifier = Modifier.fillMaxSize().alpha(beamAlpha)) {
-            val centerX = size.width / 2
-            val bottomY = size.height - with(density) { 32.dp.toPx() }
-
-            // 主光束
-            val beamPath = Path().apply {
-                moveTo(centerX - 180.dp.toPx(), bottomY)
-                lineTo(centerX - 80.dp.toPx(), 0f)
-                lineTo(centerX + 80.dp.toPx(), 0f)
-                lineTo(centerX + 180.dp.toPx(), bottomY)
-                close()
-            }
-            drawPath(
-                beamPath,
-                brush = Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0x44FFBF24), Color(0x11FFBF24)),
-                    startY = 0f, endY = bottomY
-                )
-            )
-
-            // 内层窄光束
-            val innerPath = Path().apply {
-                moveTo(centerX - 120.dp.toPx(), bottomY)
-                lineTo(centerX - 40.dp.toPx(), size.height * 0.2f)
-                lineTo(centerX + 40.dp.toPx(), size.height * 0.2f)
-                lineTo(centerX + 120.dp.toPx(), bottomY)
-                close()
-            }
-            drawPath(
-                innerPath,
-                brush = Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0x22FFBF24), Color(0x08FFBF24)),
-                    startY = 0f, endY = bottomY
-                )
-            )
-        }
-
-        // ===== 胶卷穿孔边 =====
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = 12.dp)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceEvenly
-        ) {
-            repeat(12) { i ->
-                val holeAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.3f, targetValue = 0.7f,
-                    animationSpec = infiniteRepeatable(
-                        tween(1500, easing = EaseInOutCubic, delayMillis = i * 100),
-                        RepeatMode.Reverse
-                    ),
-                    label = "hole$i"
-                )
-                Box(
-                    modifier = Modifier
-                        .size(12.dp, 10.dp)
-                        .alpha(holeAlpha)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x33FFBF24))
-                )
+        if (still) drawRect(roomColor) else {
+            clipRect(screen.left, screen.top, screen.right, screen.bottom, ClipOp.Difference) {
+                drawRect(room)
+                drawRect(roomColor, Offset(0f, size.height * .72f), size)
             }
         }
-        Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 12.dp)
-                .fillMaxHeight(),
-            verticalArrangement = Arrangement.SpaceEvenly
-        ) {
-            repeat(12) { i ->
-                val holeAlpha by infiniteTransition.animateFloat(
-                    initialValue = 0.3f, targetValue = 0.7f,
-                    animationSpec = infiniteRepeatable(
-                        tween(1500, easing = EaseInOutCubic, delayMillis = i * 100 + 500),
-                        RepeatMode.Reverse
-                    ),
-                    label = "holeR$i"
-                )
-                Box(
-                    modifier = Modifier
-                        .size(12.dp, 10.dp)
-                        .alpha(holeAlpha)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x33FFBF24))
-                )
+        clipRect(screen.left, screen.top, screen.right, screen.bottom) {
+            if (!still) {
+                drawRect(Color(0xFF282427), alpha = 1f - beat(t, 1430, 320))
+                drawRect(cloth, Offset(screen.left, top), screen.size, alpha = light)
+                drawLine(paper.copy(alpha = light * .68f), Offset(screen.left, top), Offset(screen.right, top), strokeWidth = 2f)
+            }
+            val opacity = if (still) 1f else ink
+            if (opacity > 0f) {
+                val center = Offset(screen.center.x, top + screen.height / 2)
+                val logoH = title.size.height * 1.48f
+                val logoW = logoH * logo.width / logo.height
+                val gap = logoW * .25f
+                val groupWidth = logoW + gap + title.size.width
+                val left = center.x - groupWidth / 2
+                val initialWidth = size.screenAt(0f).width
+                val brandScale = min(initialWidth * .76f / groupWidth, 1.5f) * (if (still) 1f else screen.width / initialWidth)
+                scale(brandScale, center) {
+                    drawImage(logo, dstOffset = IntOffset(left.roundToInt(), (center.y - logoH / 2).roundToInt()),
+                        dstSize = IntSize(logoW.roundToInt(), logoH.roundToInt()), alpha = opacity)
+                    drawText(title, topLeft = Offset(left + logoW + gap, center.y - title.size.height / 2f), alpha = opacity)
+                }
             }
         }
 
-        // ===== 漂浮影院元素 =====
-        val floatingItems = remember {
-            listOf(
-                "🍿" to Offset(0.20f, 0.15f),
-                "🥤" to Offset(0.25f, 0.60f),
-                "🎞️" to Offset(0.78f, 0.25f),
-                "📽️" to Offset(0.80f, 0.75f),
-                "🍿" to Offset(0.12f, 0.45f),
-                "🥤" to Offset(0.72f, 0.65f),
-                "⭐" to Offset(0.85f, 0.10f),
-            )
-        }
-        floatingItems.forEachIndexed { i, (emoji, offset) ->
-            val floatY by infiniteTransition.animateFloat(
-                initialValue = 0f, targetValue = -25f,
-                animationSpec = infiniteRepeatable(
-                    tween(3000 + Random.nextInt(500), easing = EaseInOutSine),
-                    RepeatMode.Reverse
-                ),
-                label = "float$i"
-            )
-            val floatRot by infiniteTransition.animateFloat(
-                initialValue = 0f, targetValue = if (i % 2 == 0) 5f else -5f,
-                animationSpec = infiniteRepeatable(
-                    tween(3200 + Random.nextInt(500), easing = EaseInOutSine),
-                    RepeatMode.Reverse
-                ),
-                label = "rot$i"
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = (offset.x * 100).dp,
-                        top = (offset.y * 100).dp
-                    )
-            ) {
-                Text(
-                    emoji,
-                    fontSize = 24.sp,
-                    modifier = Modifier
-                        .offset(y = floatY.dp)
-                        .rotate(floatRot)
-                )
-            }
-        }
-
-        // ===== 烟雾氛围 =====
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(200.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0x08FFBF24), Color(0x02FFBF24), Color.Transparent)
-                    )
-                )
-        )
-
-        // ===== 中央 Logo 区 =====
-        Column(
-            modifier = Modifier.align(Alignment.Center),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // Logo 光晕
-            Box(
-                modifier = Modifier
-                    .size(120.dp)
-                    .scale(glowScale)
-                    .alpha(0.4f)
-                    .clip(CircleShape)
-                    .background(Color(0x33FFBF24))
-            )
-
-            // App Logo（旋转弹入动画）
-            Image(
-                painter = painterResource(com.rannuan.tv.R.mipmap.ic_launcher),
-                contentDescription = "冉暖TV",
-                modifier = Modifier
-                    .size(80.dp)
-                    .scale(logoScale)
-                    .rotate(logoRotation)
-                    .clip(RoundedCornerShape(16.dp))
-            )
-            Spacer(Modifier.height(16.dp))
-
-            // 标题
-            Text(
-                "冉暖TV",
-                color = Color(0xFFFFD68A),
-                fontSize = 36.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = 8.sp,
-                modifier = Modifier.scale(logoScale)
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            // 副标题
-            Text(
-                "你的私人影院",
-                color = Color(0x80FFBF24),
-                fontSize = 14.sp,
-                letterSpacing = 4.sp
-            )
-
-            Spacer(Modifier.height(32.dp))
-
-            // 加载指示线
-            Box(
-                modifier = Modifier
-                    .width(180.dp)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(Color(0x1AFFBF24))
-            ) {
-                val barOffset by infiniteTransition.animateFloat(
-                    initialValue = -1f, targetValue = 1f,
-                    animationSpec = infiniteRepeatable(
-                        tween(1500, easing = LinearEasing),
-                        RepeatMode.Restart
-                    ),
-                    label = "bar"
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(0.3f)
-                        .offset(x = (barOffset * 100).dp * 2)
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(Color.Transparent, Color(0x99FFBF24), Color.Transparent)
-                            )
-                        )
-                )
+        if (!still && t < 3190f) {
+            val near = beat(t, 1480, 1710)
+            val width = min(size.width * (if (size.height > size.width) .49f else .24f), size.height * .39f)
+            val height = width * dog.height / (dog.width / 4)
+            val left = size.width * .07f
+            val topDog = size.height * .88f - height
+            val frame = ((t - 230f) / (530f / 3)).toInt().coerceIn(0, 3)
+            scale(1f + 2.8f * near, size.screenAt(0f).center) {
+                drawImage(dog, srcOffset = IntOffset(frame * (dog.width / 4), 0), srcSize = IntSize(dog.width / 4, dog.height),
+                    dstOffset = IntOffset(left.roundToInt(), topDog.roundToInt()), dstSize = IntSize(width.roundToInt(), height.roundToInt()),
+                    alpha = .48f + .5f * beat(t, 220, 740))
+                drawRoundRect(Color(0xFF292427), Offset(left - width * .12f, topDog + height * .78f),
+                    Size(width * 1.24f, height * 2), CornerRadius(width * .18f))
             }
         }
     }

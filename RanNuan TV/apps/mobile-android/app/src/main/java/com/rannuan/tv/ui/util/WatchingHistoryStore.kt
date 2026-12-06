@@ -121,4 +121,26 @@ object WatchingHistoryStore {
     fun clearHistory(ctx: Context) {
         prefs(ctx).edit().remove(KEY_HISTORY).apply()
     }
+
+    fun removeHistory(ctx: Context, siteKey: String, id: String) {
+        val remaining = getHistory(ctx).filterNot { it.siteKey == siteKey && it.id == id }
+        if (remaining.isEmpty()) {
+            clearHistory(ctx)
+            return
+        }
+        val json = JSONArray(remaining.map { item ->
+            JSONObject().apply {
+                put("siteKey", item.siteKey)
+                put("id", item.id)
+                put("title", item.title)
+                put("cover", item.cover)
+                put("episode", item.episode)
+                put("timestamp", item.timestamp)
+                put("position", item.position)
+                put("sourceIndex", item.sourceIndex)
+                put("episodeIndex", item.episodeIndex)
+            }
+        }).toString()
+        prefs(ctx).edit().putString(KEY_HISTORY, json).apply()
+    }
 }

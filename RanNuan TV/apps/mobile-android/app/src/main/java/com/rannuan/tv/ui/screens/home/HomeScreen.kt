@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -287,12 +290,12 @@ fun BannerCarousel(items: List<MediaItem>, onPlay: (MediaItem) -> Unit, onDetail
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+                .padding(horizontal = 14.dp)
     ) {
-        Box(modifier = Modifier.clip(ShapeCardLarge)) {
+        Box(modifier = Modifier.clip(ShapeCardLarge).background(Zinc800)) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.aspectRatio(16f / 9f)
+                modifier = Modifier.aspectRatio(.86f)
             ) { page ->
                 val item = items[page]
 
@@ -308,79 +311,61 @@ fun BannerCarousel(items: List<MediaItem>, onPlay: (MediaItem) -> Unit, onDetail
                             scaleY = scale
                         }
                 ) {
-                    // 海报
                     AsyncImage(
                         model = ImageProxy.proxy(item.cover),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = 1.12f; scaleY = 1.12f }.blur(22.dp).alpha(.42f)
+                    )
+                    AsyncImage(
+                        model = ImageProxy.proxy(item.cover),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { scaleX = .985f; scaleY = .985f }
                     )
 
-                    // 底部渐变蒙层（加深）
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
+                                        Color.Black.copy(alpha = .04f),
                                         Color.Transparent,
-                                        Color.Transparent,
-                                        Color.Transparent,
-                                        Zinc950.copy(alpha = 0.6f),
+                                        Color.Black.copy(alpha = .12f),
+                                        Zinc950.copy(alpha = .72f),
                                         Zinc950
-                                    )
+                                    ), startY = 0f, endY = Float.POSITIVE_INFINITY
                                 )
                             )
                     )
 
-                    // 文字 + 按钮区（玻璃拟态包裹）
-                    GlassCard(
+                    Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(12.dp),
-                        cornerRadius = 14.dp
+                            .fillMaxWidth()
+                            .padding(start = 19.dp, end = 19.dp, bottom = 22.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                item.title,
-                                color = Color.White,
-                                style = MaterialTheme.typography.titleLarge,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            item.displayRating?.let { rating ->
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    "⭐ $rating",
-                                    color = Brand400,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(color = Brand500.copy(alpha = .92f), shape = ShapePill) {
+                                Text("本周精选", color = Zinc950, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
                             }
-                            Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = { onPlay(item) },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Brand500),
-                                    shape = ShapePill,
-                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("立即播放", fontSize = 13.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { onDetail(item) },
-                                    border = BorderStroke(1.dp, Brand400),
-                                    shape = ShapePill,
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                                ) {
-                                    Text("详情", color = Brand400, fontSize = 13.sp)
-                                }
+                            item.displayRating?.let { Text("★ $it", color = Color(0xFFFFD58A), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Text(item.title, color = Color.White, fontSize = 27.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val description = item.vodContent?.replace(Regex("<[^>]*>"), " ")?.replace(Regex("\\s+"), " ")?.trim()
+                        if (!description.isNullOrBlank()) {
+                            Text(description, color = Zinc300, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 7.dp))
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = { onPlay(item) }, colors = ButtonDefaults.buttonColors(containerColor = Brand500), shape = ShapePill, contentPadding = PaddingValues(horizontal = 19.dp, vertical = 9.dp)) {
+                                Icon(Icons.Outlined.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("立即播放", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
+                            TextButton(onClick = { onDetail(item) }) { Text("查看详情", color = Color.White.copy(alpha = .86f), fontSize = 13.sp) }
                         }
                     }
                 }

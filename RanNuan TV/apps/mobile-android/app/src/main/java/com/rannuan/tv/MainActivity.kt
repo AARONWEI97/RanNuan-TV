@@ -30,16 +30,14 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             RanNuanTheme {
-                var showSplash by remember { mutableStateOf(true) }
-                if (showSplash) {
-                    SplashScreen(onFinish = { showSplash = false })
-                } else {
+                SplashScreen { playing ->
                     var startupNoticesFinished by remember { mutableStateOf(false) }
                     MainNavHost(
                         api = api,
+                        showStartupNotices = !playing,
                         onStartupNoticesFinished = { startupNoticesFinished = true }
                     )
-                    if (startupNoticesFinished) AppUpdateOverlay()
+                    if (!playing && startupNoticesFinished) AppUpdateOverlay()
                 }
             }
         }

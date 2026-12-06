@@ -1,16 +1,15 @@
 {
   "enabled": true,
-  "versionCode": 10,
-  "versionName": "2.1.7",
-  "downloadUrl": "/dataupdate/apk/RanNuan-TV-v2.1.7.apk",
-  "sizeBytes": 8650816,
-  "sha256": "ce1543228cd4154a01163b1e598232483fb898e195c421f0ee5f8b4c9a495b6c",
+  "versionCode": 11,
+  "versionName": "2.1.8",
+  "downloadUrl": "/dataupdate/apk/RanNuan-TV-v2.1.8.apk",
+  "sizeBytes": 8704121,
+  "sha256": "a0433cc15ed35d464f9e3a0d20f1381505cba9d01521602c73642c67a59f3480",
   "forceUpdate": false,
   "minSupportedVersionCode": 1,
-  "publishedAt": "2026-11-28",
+  "publishedAt": "2026-12-06",
   "changelog": [
-    "优化横屏和竖屏选集，显示资源提供的期数和集标题",
-    "单集电影可以直接在播放器里切换线路",
-    "兼容豆瓣首页评分，补充西瓜和电影天堂的线路名称"
+    "优化首页 搜索页",
+    "优化 历史播放页 "
   ]
 }

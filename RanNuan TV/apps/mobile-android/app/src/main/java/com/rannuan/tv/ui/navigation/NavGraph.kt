@@ -62,7 +62,7 @@ sealed class DetailRoute(val route: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainNavHost(api: RanNuanApi, onStartupNoticesFinished: () -> Unit = {}) {
+fun MainNavHost(api: RanNuanApi, showStartupNotices: Boolean = true, onStartupNoticesFinished: () -> Unit = {}) {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -239,7 +239,7 @@ fun MainNavHost(api: RanNuanApi, onStartupNoticesFinished: () -> Unit = {}) {
             }
         }
 
-        StartupNoticeOverlay(
+        if (showStartupNotices) StartupNoticeOverlay(
             onFinished = onStartupNoticesFinished,
             onOpenDonation = {
                 navController.navigate("profile?tab=donate") {

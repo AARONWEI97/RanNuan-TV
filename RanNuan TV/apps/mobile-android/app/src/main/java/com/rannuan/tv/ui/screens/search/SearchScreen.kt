@@ -2,6 +2,8 @@ package com.rannuan.tv.ui.screens.search
 
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -185,6 +187,12 @@ fun SearchScreen(api: RanNuanApi, onNavigate: (String) -> Unit, initialQuery: St
         }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        if (!hasSearched && query.isBlank()) {
+            Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 4.dp)) {
+                Text("今晚看点什么？", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("搜索影片、演员或剧集", color = Zinc500, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
         // ── 搜索栏（玻璃拟态包裹）──
         GlassCard(
             modifier = Modifier
@@ -302,8 +310,10 @@ fun SearchScreen(api: RanNuanApi, onNavigate: (String) -> Unit, initialQuery: St
         if (!hasSearched && query.isBlank()) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .weight(1f)
+                    .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
                 // 搜索历史
                 if (history.isNotEmpty()) {
@@ -346,10 +356,10 @@ fun SearchScreen(api: RanNuanApi, onNavigate: (String) -> Unit, initialQuery: St
                     Spacer(Modifier.height(20.dp))
                 }
                 // 热门搜索
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 2.dp)) {
                     Icon(Icons.Filled.TrendingUp, null, tint = Brand400, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("热门搜索", color = Zinc400, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("大家都在看", color = Zinc300, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(8.dp))
                 FlowRow(
@@ -372,25 +382,25 @@ fun SearchScreen(api: RanNuanApi, onNavigate: (String) -> Unit, initialQuery: St
                 }
             }
         } else if (loading && results.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Brand400)
             }
         } else if (hasSearched && results.isEmpty() && !loading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(Icons.Filled.Search, null, tint = Zinc700, modifier = Modifier.size(48.dp))
                     Spacer(Modifier.height(10.dp))
-                    Text("未找到相关内容", color = Zinc500, fontSize = 14.sp)
-                    Text("换个关键词试试", color = Zinc600, fontSize = 12.sp)
+                    Text("没有找到这部影片", color = Zinc400, fontSize = 15.sp)
+                    Text("试试片名、演员名，或换个关键词", color = Zinc600, fontSize = 12.sp)
                 }
             }
         } else if (filtered.isNotEmpty()) {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 96.dp)
+                columns = GridCells.Fixed(2),
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(15.dp),
+                contentPadding = PaddingValues(top = 5.dp, bottom = 96.dp)
             ) {
                 items(filtered.size, key = { filtered[it].vodId + filtered[it].siteKey }) { idx ->
                     val item = filtered[idx]

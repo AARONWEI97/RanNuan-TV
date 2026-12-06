@@ -14,8 +14,8 @@ android {
         applicationId = "com.rannuan.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.1.7"
+        versionCode = 11
+        versionName = "2.1.8"
 
         // API 基址
         // 模拟器默认：http://10.0.2.2:3000（10.0.2.2 = 宿主机 localhost）
@@ -138,7 +138,12 @@ tasks.register("stageUpdate") {
             } catch (_: Exception) { emptyMap() }
         } else { emptyMap() }
 
-        val changelog = (existing["changelog"] as? List<*>) ?: emptyList<String>()
+        val changelog = listOf(
+            "首页更新竖屏沉浸式焦点海报",
+            "搜索结果改为双列海报展示",
+            "观看历史按日期分组，支持单条删除",
+            "启动动画调整为银幕升起与镜头推进"
+        )
         val forceUpdate = (existing["forceUpdate"] as? Boolean) ?: false
         val minSupported = (existing["minSupportedVersionCode"] as? Number)?.toInt() ?: 1
 

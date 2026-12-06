@@ -98,7 +98,7 @@ export default function App() {
     <>
       {isTauri() && <TrayBridge />}
       <Routes>
-        <Route element={<Layout />}>
+        <Route element={<Layout enteringCinema={showSplash} />}>
           <Route path="/" element={<HomePage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/detail/:siteKey/:id" element={<DetailPage />} />
