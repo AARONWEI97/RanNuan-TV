@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.github.tvbox.osc.ui.tv.widget.HomeFeaturedView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/homeFeaturedInfo"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginStart="@dimen/vs_6"
+    android:layout_marginBottom="@dimen/vs_8"
+    android:orientation="vertical"
+    android:visibility="gone">
+
+    <TextView
+        android:id="@+id/homeFeaturedTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:maxWidth="@dimen/vs_530"
+        android:textColor="@android:color/white"
+        android:textSize="@dimen/ts_50"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/homeFeaturedMetadata"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/vs_5"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="@dimen/vs_530"
+        android:textColor="#CCFFFFFF"
+        android:textSize="@dimen/ts_22" />
+
+    <TextView
+        android:id="@+id/homeFeaturedCast"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/vs_6"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="@dimen/vs_530"
+        android:textColor="#E6FFFFFF"
+        android:textSize="@dimen/ts_20"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/homeFeaturedSynopsis"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/vs_5"
+        android:ellipsize="end"
+        android:lineSpacingExtra="@dimen/vs_3"
+        android:maxLines="3"
+        android:maxWidth="@dimen/vs_530"
+        android:textColor="#D9FFFFFF"
+        android:textSize="@dimen/ts_20"
+        android:visibility="gone" />
+</com.github.tvbox.osc.ui.tv.widget.HomeFeaturedView>

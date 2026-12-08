@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="@dimen/vs_40"
+    android:layout_marginEnd="@dimen/vs_5"
+    android:background="@drawable/button_home_sort_focus"
+    android:clickable="true"
+    android:focusable="true"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/vs_15"
+    android:paddingEnd="@dimen/vs_15">
+
+    <TextView
+        android:id="@+id/tvTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:ellipsize="end"
+        android:focusable="false"
+        android:gravity="center"
+        android:maxWidth="@dimen/vs_260"
+        android:textColor="@color/color_FFFFFF_70"
+        android:singleLine="true"
+        android:textSize="@dimen/ts_24" />
+
+    <ImageView
+        android:id="@+id/tvFilter"
+        android:layout_width="@dimen/vs_30"
+        android:layout_height="@dimen/vs_30"
+        android:layout_gravity="center"
+        android:layout_marginStart="@dimen/vs_3"
+        android:layout_marginLeft="@dimen/vs_3"
+        android:src="@drawable/icon_filter"
+        android:visibility="gone" />
+</LinearLayout>

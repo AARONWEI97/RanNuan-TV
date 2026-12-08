@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true" android:drawable="@drawable/home_control_highlight" />
+    <item android:state_activated="true" android:drawable="@drawable/home_control_highlight" />
+    <item>
+        <shape>
+            <corners android:radius="@dimen/vs_10" />
+            <solid android:color="#24111620" />
+        </shape>
+    </item>
+</selector>

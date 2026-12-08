@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.github.tvbox.osc.ui.tv.widget.HomeBackdropView
+        android:id="@+id/homeBackdrop"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
+    <com.github.tvbox.osc.ui.tv.widget.HomePreviewView
+        android:id="@+id/homePreview"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="noHideDescendants" />
+
+    <FrameLayout
+        android:id="@+id/homeSafeArea"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:layout_marginLeft="@dimen/vs_60"
+            android:layout_marginStart="@dimen/vs_60">
+
+            <LinearLayout
+                android:id="@+id/topLayout"
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/vs_50"
+                android:layout_marginTop="@dimen/vs_20"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingLeft="@dimen/vs_30"
+                android:paddingRight="@dimen/vs_30"
+                app:layout_constraintLeft_toLeftOf="parent"
+                app:layout_constraintRight_toRightOf="parent"
+                app:layout_constraintTop_toTopOf="parent">
+
+                <ImageView
+                    android:layout_width="@dimen/vs_40"
+                    android:layout_height="@dimen/vs_40"
+                    android:background="@drawable/home_brand_icon_background"
+                    android:clipToOutline="true"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitCenter"
+                    android:src="@mipmap/rannuan_launcher" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/vs_10"
+                    android:layout_marginEnd="@dimen/vs_15"
+                    android:singleLine="true"
+                    android:text="@string/home_brand_name"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_26"
+                    android:textStyle="bold" />
+
+                <HorizontalScrollView
+                    android:id="@+id/homeTabStrip"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:descendantFocusability="afterDescendants"
+                    android:focusable="false"
+                    android:scrollbars="none">
+
+                    <LinearLayout
+                        android:id="@+id/homeTabs"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal" />
+                </HorizontalScrollView>
+
+                <TextView
+                    android:id="@+id/tvDate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="@dimen/vs_15"
+                    android:layout_marginLeft="@dimen/vs_15"
+                    android:focusable="false"
+                    android:focusableInTouchMode="false"
+                    android:gravity="right|center_vertical"
+                    android:textAlignment="gravity"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/ts_22"
+                    android:textStyle="bold"
+                    tools:text="DateTime" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/contentLayout"
+                android:layout_width="@dimen/vs_0"
+                android:layout_height="@dimen/vs_0"
+                android:clipChildren="false"
+                android:clipToPadding="false"
+                android:orientation="vertical"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintLeft_toLeftOf="parent"
+                app:layout_constraintRight_toRightOf="parent"
+                app:layout_constraintTop_toBottomOf="@+id/topLayout">
+
+                <com.github.tvbox.osc.ui.tv.widget.NoScrollViewPager
+                    android:id="@+id/mViewPager"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent" />
+            </LinearLayout>
+
+        </androidx.constraintlayout.widget.ConstraintLayout>
+
+        <View
+            android:id="@+id/homeSidebarScrim"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#44000000"
+            android:importantForAccessibility="no"
+            android:visibility="gone" />
+
+        <com.github.tvbox.osc.ui.tv.widget.HomeSidebar
+            android:id="@+id/homeSidebar"
+            android:layout_width="@dimen/vs_60"
+            android:layout_height="match_parent"
+            android:layout_gravity="left|top" />
+
+        <TextView
+            android:id="@+id/homeSidebarHint"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/vs_50"
+            android:layout_marginStart="@dimen/vs_60"
+            android:background="@drawable/home_overlay_label"
+            android:gravity="center_vertical"
+            android:importantForAccessibility="no"
+            android:paddingStart="@dimen/vs_15"
+            android:paddingEnd="@dimen/vs_15"
+            android:textColor="@android:color/white"
+            android:textSize="@dimen/ts_20"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/homeAdNotice"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/vs_45"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="@dimen/vs_20"
+            android:accessibilityLiveRegion="polite"
+            android:background="@drawable/home_overlay_label"
+            android:focusable="false"
+            android:gravity="center"
+            android:paddingStart="@dimen/vs_20"
+            android:paddingEnd="@dimen/vs_20"
+            android:text="@string/home_ad_notice"
+            android:textColor="@android:color/white"
+            android:textSize="@dimen/ts_20"
+            android:visibility="gone" />
+
+    </FrameLayout>
+</FrameLayout>
