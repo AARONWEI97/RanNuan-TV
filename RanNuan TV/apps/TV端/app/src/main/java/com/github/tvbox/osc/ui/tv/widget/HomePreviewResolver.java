@@ -3,6 +3,7 @@ package com.github.tvbox.osc.ui.tv.widget;
 import android.net.Uri;
 import android.os.SystemClock;
 import android.text.TextUtils;
+import android.util.LruCache;
 
 import androidx.media3.common.MimeTypes;
 
@@ -83,10 +84,22 @@ final class HomePreviewResolver {
         }
     }
 
+    static final class SourcePreview {
+        final Movie.Video details;
+        final Stream stream;
+        final long expires = SystemClock.uptimeMillis() + TimeUnit.MINUTES.toMillis(3);
+
+        SourcePreview(Movie.Video details, Stream stream) {
+            this.details = details;
+            this.stream = stream;
+        }
+    }
+
     private final OkHttpClient network = new OkHttpClient.Builder()
             .callTimeout(3500, TimeUnit.MILLISECONDS)
             .build();
     private final SourceViewModel sources = new SourceViewModel();
+    private final LruCache<List<String>, SourcePreview> recentStreams = new LruCache<>(24);
     // Used only by the Douban worker. Signed URLs are refreshed after a short interval.
     private final Map<String, DoubanPreview> recentPreviews = new LinkedHashMap<>();
     private long trailerCacheUntil;
@@ -98,6 +111,30 @@ final class HomePreviewResolver {
                     .contains("非凡资源")) return source;
         }
         return null;
+    }
+
+    SourcePreview preview(Movie.Video movie, SourceBean source) {
+        List<String> key = streamKey(movie, source);
+        SourcePreview cached = recentStreams.get(key);
+        if (cached != null && cached.expires > SystemClock.uptimeMillis()) return cached;
+        Movie.Video match = matchingMovie(movie, source);
+        Stream stream = hlsMovie(match, source);
+        SourcePreview resolved = new SourcePreview(match, stream);
+        if (stream != null && !Thread.currentThread().isInterrupted()) recentStreams.put(key, resolved);
+        return resolved;
+    }
+
+    void forgetStream(Movie.Video movie, SourceBean source) {
+        recentStreams.remove(streamKey(movie, source));
+    }
+
+    void clearStreamCache() {
+        recentStreams.evictAll();
+    }
+
+    private static List<String> streamKey(Movie.Video movie, SourceBean source) {
+        return java.util.Arrays.asList(source.getKey(), source.getApi(), movie.sourceKey, movie.id,
+                movie.doubanId, titleIdentity(movie.name), String.valueOf(movie.year));
     }
 
     Movie.Video matchingMovie(Movie.Video movie, SourceBean source) {

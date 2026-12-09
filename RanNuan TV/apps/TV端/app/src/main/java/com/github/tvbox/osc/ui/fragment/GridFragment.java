@@ -367,7 +367,7 @@ public class GridFragment extends BaseLazyFragment {
     private void showFeaturedMovie(Movie.Video movie) {
         featuredMovie = movie;
         featuredInfo.showMovie(movie);
-        if (currentVisibleState) ((HomeActivity) mActivity).showHomeMovie(movie, featuredInfo);
+        if (currentVisibleState) ((HomeActivity) mActivity).showHomeMovie(movie, featuredInfo, gridAdapter.getData());
     }
 
     public boolean isLoad() {

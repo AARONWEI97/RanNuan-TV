@@ -112,6 +112,7 @@ public class HomeActivity extends BaseActivity {
     private View contentFocusBeforeSidebar;
     private HomePreviewView homePreview;
     private Movie.Video featuredMovie;
+    private Movie.Video nextFeaturedMovie;
     private HomeFeaturedView featuredInfo;
     private boolean homeActive;
     private SourceStartupAdShield startupAdShield;
@@ -212,6 +213,15 @@ public class HomeActivity extends BaseActivity {
     }
 
     public void showHomeMovie(Movie.Video movie, HomeFeaturedView info) {
+        showHomeMovie(movie, info, null);
+    }
+
+    public void showHomeMovie(Movie.Video movie, HomeFeaturedView info, List<Movie.Video> movies) {
+        int position = movies == null ? -1 : movies.indexOf(movie);
+        int previous = movies == null ? -1 : movies.indexOf(featuredMovie);
+        int next = position + (previous > position ? -1 : 1);
+        if (position >= 0 && (next < 0 || next >= movies.size())) next = 2 * position - next;
+        nextFeaturedMovie = position >= 0 && next >= 0 && next < movies.size() ? movies.get(next) : null;
         homeBackdrop.setArtwork(movie == null ? null : movie.pic);
         featuredMovie = movie;
         featuredInfo = info;
@@ -221,7 +231,7 @@ public class HomeActivity extends BaseActivity {
     private void updatePreview() {
         if (homeActive && hasWindowFocus() && opening == null && !sidebar.isExpanded()
                 && !isInside(getCurrentFocus(), sidebar)) {
-            homePreview.request(featuredMovie);
+            homePreview.request(featuredMovie, nextFeaturedMovie);
         } else {
             homePreview.stop();
         }
@@ -333,6 +343,7 @@ public class HomeActivity extends BaseActivity {
 
     private void clearHomeCache(View v) {
         FastClickCheckUtil.check(v);
+        homePreview.clearCache();
         File dir = getCacheDir();
         FileUtils.recursiveDelete(dir);
         dir = getExternalCacheDir();
@@ -680,6 +691,12 @@ public class HomeActivity extends BaseActivity {
             View tab = LayoutInflater.from(this).inflate(R.layout.item_home_sort, tabs, false);
             TextView title = tab.findViewById(R.id.tvTitle);
             title.setText(category.name);
+            tab.setOnFocusChangeListener((view, focused) -> {
+                if (focused && !view.isInTouchMode() && !sidebar.isExpanded()
+                        && mViewPager.getAdapter() != null && currentSelected != position) {
+                    selectTab(position);
+                }
+            });
             tab.setOnClickListener(view -> {
                 if (sidebar.isExpanded()) return;
                 if (currentSelected != position) {

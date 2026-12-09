@@ -1,6 +1,7 @@
 package com.github.tvbox.osc.ui.tv.widget;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -10,6 +11,7 @@ import android.util.Log;
 import android.view.TextureView;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 import androidx.annotation.NonNull;
 import androidx.media3.common.AudioAttributes;
@@ -18,9 +20,11 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 
 import com.github.tvbox.osc.bean.Movie;
@@ -33,22 +37,31 @@ import java.util.concurrent.TimeUnit;
 
 public final class HomePreviewView extends FrameLayout {
     private static final String TAG = "HomePreview";
-    private static final long FOCUS_DELAY_MS = 1000;
+    private static final long FOCUS_DELAY_MS = 400;
+    private static final long FRAME_HOLD_MS = 650;
     private static final long LOAD_TIMEOUT_MS = 5000;
     private static final long SOURCE_TIMEOUT_MS = 8000;
 
     private final TextureView video;
+    private final ImageView lastFrame;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HomePreviewResolver resolver = new HomePreviewResolver();
     private final ThreadPoolExecutor sourceWorker = previewWorker("home-preview-source");
     private final ThreadPoolExecutor trailerWorker = previewWorker("home-preview-trailer");
+    private final ThreadPoolExecutor preloadWorker = previewWorker("home-preview-preload");
+    private final Runnable fadeLastFrame = this::fadeLastFrame;
+    private final Runnable preload = this::preloadNext;
     private final Runnable resolve = this::resolvePreferredSource;
     private final Runnable sourceTimeout = () -> resolveDouban(true);
     private Runnable loadTimeout;
     private Future<?> lookup;
+    private Future<?> preloading;
     private int lookupGeneration;
     private ExoPlayer player;
     private Movie.Video requestedMovie;
+    private Movie.Video nextMovie;
+    private SourceBean streamSource;
+    private boolean videoVisible;
     private Movie.Video sourceDetails;
     private DetailsListener detailsListener;
     private VideoSize videoSize = VideoSize.UNKNOWN;
@@ -63,6 +76,10 @@ public final class HomePreviewView extends FrameLayout {
         super(context, attrs);
         video = new TextureView(context);
         addView(video, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        lastFrame = new ImageView(context);
+        lastFrame.setScaleType(ImageView.ScaleType.FIT_XY);
+        lastFrame.setVisibility(INVISIBLE);
+        addView(lastFrame, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         addScrim(GradientDrawable.Orientation.LEFT_RIGHT, 0xee0b0c12, 0x900b0c12, 0x200b0c12);
         addScrim(GradientDrawable.Orientation.TOP_BOTTOM, 0xa80b0c12, 0x080b0c12, 0xfa0b0c12);
         setVisibility(INVISIBLE);
@@ -82,15 +99,25 @@ public final class HomePreviewView extends FrameLayout {
         detailsListener = listener;
     }
 
-    public void request(Movie.Video movie) {
-        if (movie == null || "folder".equals(movie.tag) || "cover".equals(movie.tag)
-                || movie.name == null || movie.name.trim().isEmpty()) {
-            stop();
-        } else if (movie != requestedMovie) {
-            stop();
-            requestedMovie = movie;
-            main.postDelayed(resolve, FOCUS_DELAY_MS);
-        }
+    public void request(Movie.Video movie, Movie.Video next) {
+        if (!isPlayable(movie)) movie = null;
+        if (movie == requestedMovie) return;
+
+        holdCurrentFrame();
+        releasePlayer();
+        cancelLookup();
+        cancelPreload();
+        main.removeCallbacks(resolve);
+        requestedMovie = movie;
+        nextMovie = next;
+        sourceDetails = null;
+        streamSource = null;
+        if (movie != null) main.postDelayed(resolve, FOCUS_DELAY_MS);
+    }
+
+    private static boolean isPlayable(Movie.Video movie) {
+        return movie != null && !"folder".equals(movie.tag) && !"cover".equals(movie.tag)
+                && movie.name != null && !movie.name.trim().isEmpty();
     }
 
     private void resolvePreferredSource() {
@@ -104,25 +131,82 @@ public final class HomePreviewView extends FrameLayout {
         sourceWorker.purge();
         main.postDelayed(sourceTimeout, SOURCE_TIMEOUT_MS);
         lookup = sourceWorker.submit(() -> {
-            Movie.Video match = resolver.matchingMovie(movie, source);
-            main.post(() -> {
-                if (generation != lookupGeneration) return;
-                sourceDetails = match;
-                if (match != null && detailsListener != null) detailsListener.onDetails(movie, match, false);
-            });
-            HomePreviewResolver.Stream stream = resolver.hlsMovie(match, source);
+            HomePreviewResolver.SourcePreview preview = resolver.preview(movie, source);
             main.post(() -> {
                 if (generation != lookupGeneration) return;
                 lookup = null;
                 main.removeCallbacks(sourceTimeout);
-                if (stream == null) {
+                sourceDetails = preview.details;
+                if (sourceDetails != null && detailsListener != null) {
+                    detailsListener.onDetails(movie, sourceDetails, false);
+                }
+                if (preview.stream == null) {
                     resolveDouban(true);
                 } else {
-                    startPreview(stream);
-                    if (HomePreviewResolver.needsDetails(movie, match)) resolveDouban(false);
+                    streamSource = source;
+                    startPreview(preview.stream);
+                    if (HomePreviewResolver.needsDetails(movie, sourceDetails)) resolveDouban(false);
                 }
             });
         });
+    }
+
+    private void preloadNext() {
+        Movie.Video next = nextMovie;
+        SourceBean source = HomePreviewResolver.preferredSource();
+        if (!isPlayable(next) || source == null) return;
+        preloadWorker.purge();
+        preloading = preloadWorker.submit(() -> resolver.preview(next, source));
+    }
+
+    private void cancelPreload() {
+        main.removeCallbacks(preload);
+        if (preloading != null) {
+            preloading.cancel(true);
+            preloading = null;
+        }
+    }
+
+    private void holdCurrentFrame() {
+        if (videoVisible && video.isAvailable()) {
+            int width = Math.min(video.getWidth(), 480);
+            if (width > 0 && video.getHeight() > 0) {
+                int height = Math.max(1, video.getHeight() * width / video.getWidth());
+                Bitmap frame = video.getBitmap(width, height);
+                if (frame != null) {
+                    lastFrame.setImageBitmap(frame);
+                    lastFrame.setVisibility(VISIBLE);
+                }
+            }
+        }
+        if (!hasLastFrame()) return;
+        animate().cancel();
+        lastFrame.animate().cancel();
+        setAlpha(1f);
+        lastFrame.setAlpha(1f);
+        main.removeCallbacks(fadeLastFrame);
+        main.postDelayed(fadeLastFrame, FRAME_HOLD_MS);
+    }
+
+    private boolean hasLastFrame() {
+        return lastFrame.getVisibility() == VISIBLE;
+    }
+
+    private void fadeLastFrame() {
+        if (!hasLastFrame()) return;
+        if (videoVisible) {
+            lastFrame.animate().alpha(0f).setDuration(240).withEndAction(this::clearLastFrame).start();
+        } else {
+            animate().alpha(0f).setDuration(240).withEndAction(this::clearLastFrame).start();
+        }
+    }
+
+    private void clearLastFrame() {
+        main.removeCallbacks(fadeLastFrame);
+        lastFrame.animate().cancel();
+        lastFrame.setVisibility(INVISIBLE);
+        lastFrame.setImageDrawable(null);
+        if (player == null) setVisibility(INVISIBLE);
     }
 
     private void resolveDouban(boolean playTrailer) {
@@ -145,14 +229,15 @@ public final class HomePreviewView extends FrameLayout {
     }
 
     private void startPreview(HomePreviewResolver.Stream stream) {
-        setAlpha(0f);
+        if (!hasLastFrame()) setAlpha(0f);
+        video.setAlpha(0f);
         setVisibility(VISIBLE);
 
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
                 .setDefaultRequestProperties(stream.headers);
-        ExoPlayer preview = new ExoPlayer.Builder(getContext())
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(getContext(), http)))
-                .build();
+        Context context = getContext();
+        DataSource.Factory upstream = new DefaultDataSource.Factory(context, http);
+        ExoPlayer preview = new ExoPlayer.Builder(context).build();
         player = preview;
         preview.setTrackSelectionParameters(preview.getTrackSelectionParameters().buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
@@ -167,8 +252,13 @@ public final class HomePreviewView extends FrameLayout {
         boolean fullMovie = stream.startMs > 0;
         Runnable fail = () -> {
             if (player != preview) return;
+            if (fullMovie && streamSource != null && requestedMovie != null) {
+                resolver.forgetStream(requestedMovie, streamSource);
+            }
+            holdCurrentFrame();
             releasePlayer();
             if (fullMovie) resolveDouban(true);
+            else main.postDelayed(preload, 600);
         };
         loadTimeout = fail;
         main.postDelayed(fail, LOAD_TIMEOUT_MS);
@@ -206,6 +296,7 @@ public final class HomePreviewView extends FrameLayout {
                 } else if (state == Player.STATE_ENDED) {
                     if (revealed) {
                         Log.d(TAG, "Background video ended");
+                        holdCurrentFrame();
                         releasePlayer();
                     } else {
                         fail.run();
@@ -223,13 +314,24 @@ public final class HomePreviewView extends FrameLayout {
                 revealed = true;
                 main.removeCallbacks(fail);
                 loadTimeout = null;
-                animate().alpha(1f).setDuration(280).start();
+                videoVisible = true;
+                video.setAlpha(1f);
+                animate().cancel();
+                animate().alpha(1f).setDuration(240).start();
+                fadeLastFrame();
+                main.postDelayed(preload, 600);
                 Log.d(TAG, "Background video started at " + preview.getCurrentPosition() + " ms, audio track: "
                         + preview.getCurrentTracks().isTypeSelected(C.TRACK_TYPE_AUDIO));
             }
         });
         MediaItem item = new MediaItem.Builder().setUri(stream.uri).setMimeType(stream.mimeType).build();
-        preview.setMediaItem(item, stream.startMs);
+        if (fullMovie) {
+            preview.setMediaSource(new HlsMediaSource.Factory(HomePreviewMediaCache.hls(context, upstream))
+                    .createMediaSource(item), stream.startMs);
+        } else {
+            preview.setMediaSource(new DefaultMediaSourceFactory(HomePreviewMediaCache.withCache(context, upstream))
+                    .createMediaSource(item), stream.startMs);
+        }
         preview.prepare();
     }
 
@@ -251,10 +353,21 @@ public final class HomePreviewView extends FrameLayout {
 
     public void stop() {
         requestedMovie = null;
+        nextMovie = null;
         sourceDetails = null;
+        streamSource = null;
         main.removeCallbacks(resolve);
+        cancelPreload();
         cancelLookup();
+        animate().cancel();
+        clearLastFrame();
         releasePlayer();
+    }
+
+    public void clearCache() {
+        stop();
+        resolver.clearStreamCache();
+        HomePreviewMediaCache.release();
     }
 
     private void cancelLookup() {
@@ -271,8 +384,12 @@ public final class HomePreviewView extends FrameLayout {
             main.removeCallbacks(loadTimeout);
             loadTimeout = null;
         }
-        animate().cancel();
-        setVisibility(INVISIBLE);
+        videoVisible = false;
+        video.setAlpha(0f);
+        if (!hasLastFrame()) {
+            animate().cancel();
+            setVisibility(INVISIBLE);
+        }
         videoSize = VideoSize.UNKNOWN;
         video.setTransform(new Matrix());
         if (player != null) {

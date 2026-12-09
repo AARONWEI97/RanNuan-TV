@@ -104,7 +104,7 @@ public class UserFragment extends BaseLazyFragment {
         if (!currentVisibleState) return;
         List<Movie.Video> recommendations = recommendationAdapter.getData();
         if (featuredMovie != null && recommendations.contains(featuredMovie)) {
-            ((HomeActivity) mActivity).showHomeMovie(featuredMovie, featuredInfo);
+            ((HomeActivity) mActivity).showHomeMovie(featuredMovie, featuredInfo, recommendations);
             return;
         }
         showFeaturedMovie(recommendations.isEmpty() ? null : recommendations.get(0));
@@ -113,7 +113,7 @@ public class UserFragment extends BaseLazyFragment {
     private void showFeaturedMovie(Movie.Video movie) {
         featuredMovie = movie;
         featuredInfo.showMovie(movie);
-        ((HomeActivity) mActivity).showHomeMovie(movie, featuredInfo);
+        ((HomeActivity) mActivity).showHomeMovie(movie, featuredInfo, recommendationAdapter.getData());
     }
 
     public boolean focusRecommendations() {
